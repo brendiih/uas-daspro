@@ -1,0 +1,5 @@
+C:/Users/ethan/Downloads/EasyClass_desktop/EasyClass_desktop/build/Desktop-Windows/CMakeFiles/easyClass.dir
+C:/Users/ethan/Downloads/EasyClass_desktop/EasyClass_desktop/build/Desktop-Windows/CMakeFiles/test_logic.dir
+C:/Users/ethan/Downloads/EasyClass_desktop/EasyClass_desktop/build/Desktop-Windows/CMakeFiles/test.dir
+C:/Users/ethan/Downloads/EasyClass_desktop/EasyClass_desktop/build/Desktop-Windows/CMakeFiles/edit_cache.dir
+C:/Users/ethan/Downloads/EasyClass_desktop/EasyClass_desktop/build/Desktop-Windows/CMakeFiles/rebuild_cache.dir

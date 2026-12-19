@@ -1,0 +1,5 @@
+/home/nanzu/Downloads/nanooo/EasyClass_unslop_v8/build/Desktop-Debug/CMakeFiles/easyClass.dir
+/home/nanzu/Downloads/nanooo/EasyClass_unslop_v8/build/Desktop-Debug/CMakeFiles/test_logic.dir
+/home/nanzu/Downloads/nanooo/EasyClass_unslop_v8/build/Desktop-Debug/CMakeFiles/test.dir
+/home/nanzu/Downloads/nanooo/EasyClass_unslop_v8/build/Desktop-Debug/CMakeFiles/edit_cache.dir
+/home/nanzu/Downloads/nanooo/EasyClass_unslop_v8/build/Desktop-Debug/CMakeFiles/rebuild_cache.dir

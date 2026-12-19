@@ -1,0 +1,4 @@
+set(__QT_DEPLOY_TARGET_easyClass_FILE /home/nanzu/Downloads/nanooo/EasyClass_unslop_v8/build/Desktop-Debug/easyClass)
+set(__QT_DEPLOY_TARGET_easyClass_TYPE EXECUTABLE)
+set(__QT_DEPLOY_TARGET_test_logic_FILE /home/nanzu/Downloads/nanooo/EasyClass_unslop_v8/build/Desktop-Debug/test_logic)
+set(__QT_DEPLOY_TARGET_test_logic_TYPE EXECUTABLE)

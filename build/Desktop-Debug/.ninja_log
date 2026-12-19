@@ -1,0 +1,9 @@
+# ninja log v7
+4	1686	1797646647434814485	CMakeFiles/test_logic.dir/test_logic.cpp.o	9c64c4ec595a9571
+2	2009	1797646647433312427	CMakeFiles/easyClass.dir/logic.cpp.o	8f2d184c16e8759e
+4	2201	1797646647435153503	CMakeFiles/test_logic.dir/logic.cpp.o	158bf7931fed4fa8
+2201	2385	1797646649630887666	test_logic	a315a16e08ac6bc6
+3	4016	1797646647433961843	CMakeFiles/easyClass.dir/ui/seed.cpp.o	cbfab04ba0f33f1b
+2	10738	1797646647431857668	CMakeFiles/easyClass.dir/main.cpp.o	7b5b33f8b00010ba
+3	15142	1797646647434396099	CMakeFiles/easyClass.dir/ui/jendela.cpp.o	24b249b7745897ac
+15142	15778	1797646662572092901	easyClass	28850134163de981

@@ -1,0 +1,7 @@
+set(__QT_DEPLOY_TARGETS "easyClass;test_logic")
+set(__QT_DEPLOY_TARGET_easyClass_FILE "C:/Users/ethan/Downloads/EasyClass_desktop/EasyClass_desktop/build/Desktop-Windows/easyClass.exe")
+set(__QT_DEPLOY_TARGET_easyClass_TYPE EXECUTABLE)
+set(__QT_DEPLOY_TARGET_easyClass_RUNTIME_DLLS "C:/Qt/6.12.1/mingw_64/bin/Qt6Widgets.dll;C:/Qt/6.12.1/mingw_64/bin/Qt6Gui.dll;C:/Qt/6.12.1/mingw_64/bin/Qt6Core.dll")
+set(__QT_DEPLOY_TARGET_test_logic_FILE "C:/Users/ethan/Downloads/EasyClass_desktop/EasyClass_desktop/build/Desktop-Windows/test_logic.exe")
+set(__QT_DEPLOY_TARGET_test_logic_TYPE EXECUTABLE)
+set(__QT_DEPLOY_TARGET_test_logic_RUNTIME_DLLS "")
