@@ -2,1615 +2,905 @@
 #include "ui/seed.h"
 #include <algorithm>
 
-// =====================================================
-// Alat bantu kecil
-// =====================================================
-static QString keQt(const string& teks) { return QString::fromStdString(teks); }
-static string keStd(const QString& teks) { return teks.trimmed().toStdString(); }
-
+// Alat bantu: konversi, tata letak ringkas, komponen kecil
+static QString keQt(const string& t) { return QString::fromStdString(t); }
+static string keStd(const QString& t) { return t.trimmed().toStdString(); }
+static bool lebihBaru(const vector<string>& a, const vector<string>& b) { return a[2] > b[2]; }
 static QString tanggalIndonesia(const string& iso) {
     if (iso.empty() || iso == "-") return "-";
-    QDate tanggal = QDate::fromString(keQt(iso.substr(0, 10)), "yyyy-MM-dd");
-    if (!tanggal.isValid()) return keQt(iso);
-    static const char* namaBulan[] = {"", "Jan", "Feb", "Mar", "Apr", "Mei", "Jun",
-                                      "Jul", "Agu", "Sep", "Okt", "Nov", "Des"};
-    return QString("%1 %2 %3").arg(tanggal.day()).arg(namaBulan[tanggal.month()]).arg(tanggal.year());
+    QDate d = QDate::fromString(keQt(iso.substr(0, 10)), "yyyy-MM-dd");
+    if (!d.isValid()) return keQt(iso);
+    static const char* bulan[] = {"", "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"};
+    return QString("%1 %2 %3").arg(d.day()).arg(bulan[d.month()]).arg(d.year());
 }
 
-static bool tanggalLebihBaru(const vector<string>& a, const vector<string>& b) {
-    return a[2] > b[2];
+// Satu elemen tata letak: widget, layout (+ bobot), pegas (nullptr), atau jeda(px).
+struct Item {
+    QWidget* w = nullptr; QLayout* l = nullptr;
+    int s = 0, px = 0; bool pegas = false;
+    Item(QWidget* w, int s = 0) : w(w), s(s) {}
+    Item(QLayout* l, int s = 0) : l(l), s(s) {}
+    Item(std::nullptr_t) : pegas(true) {}
+};
+using Isi = vector<Item>;
+static Item jeda(int px) { Item i(nullptr); i.pegas = false; i.px = px; return i; }
+template <class T> static T* tata(const Isi& v, int jarak) {
+    T* t = new T;
+    if (jarak >= 0) t->setSpacing(jarak);
+    for (const Item& i : v) {
+        if (i.px) t->addSpacing(i.px);
+        else if (i.pegas) t->addStretch();
+        else if (i.w) t->addWidget(i.w, i.s);
+        else t->addLayout(i.l, i.s);
+    }
+    return t;
+}
+static QHBoxLayout* hbox(const Isi& v, int jarak = -1) { return tata<QHBoxLayout>(v, jarak); }
+static QVBoxLayout* vbox(const Isi& v, int jarak = -1) { return tata<QVBoxLayout>(v, jarak); }
+static QFrame* kotak(const char* gaya, QBoxLayout* t, int mx = 16, int my = 12) {
+    QFrame* f = new QFrame;
+    f->setObjectName(gaya); f->setLayout(t);
+    t->setContentsMargins(mx, my, mx, my);
+    return f;
+}
+static QFrame* kartu(const Isi& v, const char* gaya = "kartu") { return kotak(gaya, vbox(v, 12), 20, 20); }
+static QWidget* wadah(QBoxLayout* t) { QWidget* w = new QWidget; w->setLayout(t); t->setContentsMargins(0, 0, 0, 0); return w; }
+static QLabel* lbl(const QString& teks, const char* gaya = "", bool bungkus = false) {
+    QLabel* l = new QLabel(teks);
+    if (gaya[0]) l->setObjectName(gaya);
+    l->setWordWrap(bungkus);
+    return l;
+}
+static QLabel* lencana(const QString& teks, const QString& jenis) {
+    QLabel* l = lbl(teks, ("lencana" + jenis.left(1).toUpper() + jenis.mid(1)).toUtf8().constData());
+    l->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    return l;
+}
+static QString jenisStatus(const string& s) {
+    if (s == "Hadir" || s == "Disetujui" || s == "Biasa") return "hijau";
+    if (s == "Izin" || s == "Menunggu" || s == "Sedang") return "kuning";
+    if (s == "Alpa" || s == "Ditolak" || s == "Penting") return "merah";
+    return "biru";
+}
+static QLabel* avatar(const QString& huruf, int ukuran, const char* gaya) {
+    QLabel* a = new QLabel(huruf.isEmpty() ? "?" : huruf.left(1).toUpper());
+    a->setObjectName(gaya); a->setFixedSize(ukuran, ukuran); a->setAlignment(Qt::AlignCenter);
+    a->setStyleSheet(QString("border-radius:%1px; font-size:%2px;").arg(ukuran / 2).arg(ukuran * 2 / 5));
+    return a;
+}
+static QLabel* logoAtauMerek(int tinggi) {
+    QPixmap g(keQt(folderData + "/logo.png"));
+    if (g.isNull()) return lbl("easyClass", "merek");
+    QLabel* l = new QLabel;
+    l->setPixmap(g.scaledToHeight(tinggi, Qt::SmoothTransformation));
+    return l;
+}
+static QVBoxLayout* header(const QString& judul, const QString& ket) {
+    return vbox({lbl(judul, "subjudul"), lbl(ket, "redup")}, 4);
+}
+// Judul + keterangan di kiri (melebar), lalu tombol aksi di kanan.
+static QHBoxLayout* kepala(const QString& judul, const QString& ket, const Isi& aksi = {}, int jarak = -1) {
+    Isi v = {{header(judul, ket), 1}};
+    v.insert(v.end(), aksi.begin(), aksi.end());
+    return hbox(v, jarak);
+}
+static QPushButton* tombol(const QString& teks, std::function<void()> aksi, const QString& gaya = "") {
+    QPushButton* b = new QPushButton(teks);
+    if (!gaya.isEmpty()) b->setObjectName(gaya);
+    b->setCursor(Qt::PointingHandCursor);
+    QObject::connect(b, &QPushButton::clicked, b, aksi);
+    return b;
+}
+static QLineEdit* input(const QString& teks = "", const QString& petunjuk = "") {
+    QLineEdit* e = new QLineEdit(teks);
+    e->setPlaceholderText(petunjuk);
+    return e;
+}
+static QDateEdit* tglEdit(const QDate& awal = QDate::currentDate()) {
+    QDateEdit* e = new QDateEdit(awal);
+    e->setCalendarPopup(true); e->setDisplayFormat("yyyy-MM-dd");
+    return e;
+}
+static QProgressBar* batang(int persen) {
+    QProgressBar* b = new QProgressBar;
+    b->setRange(0, 100); b->setValue(persen); b->setTextVisible(false);
+    return b;
+}
+static vector<vector<string>> semuaBaris(const string& berkas) {  // isi CSV, sudah dipecah per kolom
+    vector<vector<string>> hasil;
+    for (const string& b : bacaBerkas(berkas)) hasil.push_back(pecah(b));
+    return hasil;
+}
+static QTableWidget* tabel(const QStringList& kolom, const vector<QStringList>& baris) {
+    QTableWidget* t = new QTableWidget((int)baris.size(), kolom.size());
+    t->setHorizontalHeaderLabels(kolom);
+    t->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    t->verticalHeader()->hide();
+    t->setEditTriggers(QAbstractItemView::NoEditTriggers); t->setSelectionMode(QAbstractItemView::NoSelection);
+    t->setMinimumHeight(std::max(200, (int)baris.size() * 40 + 46));
+    for (int i = 0; i < (int)baris.size(); i++)
+        for (int j = 0; j < baris[i].size(); j++) t->setItem(i, j, new QTableWidgetItem(baris[i][j]));
+    return t;
+}
+static QFrame* barisInfo(const QString& judul, const QString& ket, const Isi& kanan = {}) {
+    Isi v = {{vbox({lbl(judul, "tebal"), lbl(ket, "redup", true)}, 4), 1}};
+    v.insert(v.end(), kanan.begin(), kanan.end());
+    return kotak("baris", hbox(v));
+}
+static QFrame* barisProfil(const QString& label, const QString& nilai) {
+    QLabel* kiri = lbl(label, "redup");
+    kiri->setFixedWidth(170);
+    return kotak("baris", hbox({kiri, {lbl(nilai, "tebal"), 1}}));
+}
+struct Angka { QString label, nilai, warna; int persen = -1; };
+static QHBoxLayout* barisAngka(const vector<Angka>& data) {
+    Isi v;
+    for (const Angka& a : data) {
+        QLabel* n = lbl(a.nilai, "angkaStatistik");
+        if (!a.warna.isEmpty()) n->setStyleSheet("color:" + a.warna + ";");
+        Isi isi = {lbl(a.label, "redup"), n};
+        if (a.persen >= 0) isi.push_back(batang(a.persen));
+        v.push_back(kotak("kartuStat", vbox(isi, 4), 20, 20));
+    }
+    return hbox(v, 12);
 }
 
-// =====================================================
-// 4a. Data per kelas
-// =====================================================
+// Kartu berisi judul + daftar baris (maks. 'maks') atau teks kosong.
+template <class T, class F>
+static QFrame* kartuDaftar(const QString& judul, const QString& kosong, const vector<T>& data, size_t maks, F buatBaris) {
+    Isi v = {lbl(judul, "subjudul")};
+    for (size_t i = 0; i < data.size() && i < maks; i++) v.push_back(buatBaris(data[i]));
+    if (data.empty()) v.push_back(lbl(kosong, "redup"));
+    return kartu(v);
+}
+template <class T, class F>
+static vector<T> saringKelas(const vector<T>& data, const string& berkas, const string& kelas, F idDari) {
+    vector<T> hasil;
+    for (const T& x : data) {
+        string k = cariBaris(berkas, {idDari(x)})[1];
+        if (k.empty() || k == kelas) hasil.push_back(x);
+    }
+    return hasil;
+}
+
+// Data per kelas
 vector<Siswa> Jendela::siswaDiKelas() {
     vector<Siswa> hasil;
-    for (const Siswa& siswa : cariSiswa("")) {
-        if (siswa.kelas == kelas) hasil.push_back(siswa);
-    }
+    for (const Siswa& s : cariSiswa("")) if (s.kelas == kelas) hasil.push_back(s);
     return hasil;
 }
-
-Siswa Jendela::ambilSiswa(const string& id) {
-    for (const Siswa& siswa : cariSiswa("")) {
-        if (siswa.idSiswa == id) return siswa;
-    }
-    return Siswa{};
-}
-
-vector<Tugas> Jendela::tugasDiKelas() {
-    vector<Tugas> hasil;
-    for (const Tugas& tugas : daftarTugas()) {
-        string kelasTugas = cariBaris("tugas_kelas.csv", {tugas.idTugas})[1];
-        if (kelasTugas.empty() || kelasTugas == kelas) hasil.push_back(tugas);
-    }
-    return hasil;
-}
-
+Siswa Jendela::ambilSiswa(const string& id) { for (const Siswa& s : cariSiswa("")) if (s.idSiswa == id) return s; return Siswa{}; }
+vector<Tugas> Jendela::tugasDiKelas() { return saringKelas(daftarTugas(), "tugas_kelas.csv", kelas, [](const Tugas& t) { return t.idTugas; }); }
 vector<Pengumuman> Jendela::pengumumanDiKelas() {
-    vector<Pengumuman> hasil;
-    for (const Pengumuman& p : daftarPengumuman()) {
-        string kelasPengumuman = cariBaris("info_kelas.csv", {p.idPengumuman})[1];
-        if (kelasPengumuman.empty() || kelasPengumuman == kelas) hasil.push_back(p);
-    }
-    return hasil;
+    return saringKelas(daftarPengumuman(), "info_kelas.csv", kelas, [](const Pengumuman& p) { return p.idPengumuman; });
 }
-
 vector<vector<string>> Jendela::barisKelasIni(const string& namaBerkas) {
     vector<vector<string>> hasil;
-    for (const string& baris : bacaBerkas(namaBerkas)) {
-        vector<string> kolom = pecah(baris);
-        if (ambilSiswa(kolom[1]).kelas == kelas) hasil.push_back(kolom);
-    }
+    for (const auto& k : semuaBaris(namaBerkas)) if (ambilSiswa(k[1]).kelas == kelas) hasil.push_back(k);
     return hasil;
 }
-
 std::map<string, string> Jendela::statusTersimpanPada(const string& tanggal) {
     std::map<string, string> hasil;
-    for (const string& baris : bacaBerkas("absensi.csv")) {
-        vector<string> kolom = pecah(baris);
-        if (kolom[2] == tanggal) hasil[kolom[1]] = kolom[3];
-    }
+    for (const auto& k : semuaBaris("absensi.csv")) if (k[2] == tanggal) hasil[k[1]] = k[3];
     return hasil;
 }
+string Jendela::statusAktif(const string& id, std::map<string, string>& tersimpan) { return tmpAbsen.count(id) ? tmpAbsen[id] : tersimpan[id]; }
+string Jendela::keteranganAktif(const string& id, const string& tgl) { return tmpKet.count(id) ? tmpKet[id] : cariBaris("ket.csv", {id, tgl})[2]; }
 
-string Jendela::statusAktif(const string& idSiswa, std::map<string, string>& tersimpan) {
-    if (tmpAbsen.count(idSiswa)) return tmpAbsen[idSiswa];
-    return tersimpan[idSiswa];
-}
-
-string Jendela::keteranganAktif(const string& idSiswa, const string& tanggal) {
-    if (tmpKet.count(idSiswa)) return tmpKet[idSiswa];
-    return cariBaris("ket.csv", {idSiswa, tanggal})[2];
-}
-
-// =====================================================
-// 4b. Komponen tampilan
-// =====================================================
+// Pembantu jendela
 void Jendela::terapkanTema() {
     warna = pilihWarna(gelap);
     QPalette palet(QColor(warna.latar));
-    palet.setColor(QPalette::Window, QColor(warna.latar));
-    palet.setColor(QPalette::Base, QColor(warna.kartu));
-    palet.setColor(QPalette::Text, QColor(warna.teks));
-    palet.setColor(QPalette::WindowText, QColor(warna.teks));
-    palet.setColor(QPalette::ButtonText, QColor(warna.teks));
-    qApp->setPalette(palet);
-    qApp->setStyleSheet(tema(warna));
+    palet.setColor(QPalette::Window, QColor(warna.latar)); palet.setColor(QPalette::Base, QColor(warna.kartu));
+    for (auto peran : {QPalette::Text, QPalette::WindowText, QPalette::ButtonText}) palet.setColor(peran, QColor(warna.teks));
+    qApp->setPalette(palet); qApp->setStyleSheet(tema(warna));
 }
-
-QPixmap Jendela::muatLogo(int tinggi) {
-    QPixmap gambar(keQt(folderData + "/logo.png"));
-    if (gambar.isNull()) return QPixmap();
-    return gambar.scaledToHeight(tinggi, Qt::SmoothTransformation);
-}
-
-QLabel* Jendela::buatLabel(const QString& teks, const char* namaGaya) {
-    QLabel* label = new QLabel(teks);
-    if (namaGaya[0]) label->setObjectName(namaGaya);
-    return label;
-}
-
-QVBoxLayout* Jendela::header(const QString& judul, const QString& keterangan) {
-    QVBoxLayout* blok = new QVBoxLayout;
-    blok->setSpacing(4);
-    blok->addWidget(buatLabel(judul, "subjudul"));
-    blok->addWidget(buatLabel(keterangan, "redup"));
-    return blok;
-}
-
-QFrame* Jendela::buatKartu(QVBoxLayout** isi, const char* namaGaya) {
-    QFrame* kartu = new QFrame;
-    kartu->setObjectName(namaGaya);
-    QVBoxLayout* tata = new QVBoxLayout(kartu);
-    tata->setContentsMargins(20, 20, 20, 20);
-    tata->setSpacing(12);
-    *isi = tata;
-    return kartu;
-}
-
-QLabel* Jendela::labelStatus(const QString& teks, const QString& jenis) {
-    QString nama = "lencana" + jenis.left(1).toUpper() + jenis.mid(1);
-    QLabel* lencana = new QLabel(teks);
-    lencana->setObjectName(nama);
-    lencana->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-    return lencana;
-}
-
-QString Jendela::warnaStatus(const string& status) {
-    if (status == "Hadir" || status == "Disetujui" || status == "Biasa") return "hijau";
-    if (status == "Izin" || status == "Menunggu" || status == "Sedang") return "kuning";
-    if (status == "Alpa" || status == "Ditolak" || status == "Penting") return "merah";
-    return "biru";
-}
-
-QLabel* Jendela::buatAvatar(const QString& huruf, int ukuran, const char* namaGaya) {
-    QLabel* avatar = new QLabel(huruf.isEmpty() ? "?" : huruf.left(1).toUpper());
-    avatar->setObjectName(namaGaya);
-    avatar->setFixedSize(ukuran, ukuran);
-    avatar->setAlignment(Qt::AlignCenter);
-    avatar->setStyleSheet(QString("border-radius:%1px; font-size:%2px;").arg(ukuran / 2).arg(ukuran * 2 / 5));
-    return avatar;
-}
-
-QFrame* Jendela::kartuAngka(const QString& label, const QString& nilai, const QString& warnaAngka, int persen) {
-    QVBoxLayout* isi;
-    QFrame* kartu = buatKartu(&isi, "kartuStat");
-    isi->setSpacing(4);
-    isi->addWidget(buatLabel(label, "redup"));
-    QLabel* angka = buatLabel(nilai, "angkaStatistik");
-    if (!warnaAngka.isEmpty()) angka->setStyleSheet("color:" + warnaAngka + ";");
-    isi->addWidget(angka);
-    if (persen >= 0) {
-        QProgressBar* batang = new QProgressBar;
-        batang->setRange(0, 100);
-        batang->setValue(persen);
-        batang->setTextVisible(false);
-        isi->addWidget(batang);
-    }
-    return kartu;
-}
-
-QFrame* Jendela::barisInfo(const QString& judul, const QString& keterangan, const vector<QWidget*>& sisiKanan) {
-    QFrame* baris = new QFrame;
-    baris->setObjectName("baris");
-    QHBoxLayout* tata = new QHBoxLayout(baris);
-    tata->setContentsMargins(16, 12, 16, 12);
-    QVBoxLayout* teks = new QVBoxLayout;
-    teks->setSpacing(4);
-    teks->addWidget(buatLabel(judul, "tebal"));
-    QLabel* labelKet = buatLabel(keterangan, "redup");
-    labelKet->setWordWrap(true);
-    teks->addWidget(labelKet);
-    tata->addLayout(teks, 1);
-    for (QWidget* komponen : sisiKanan) tata->addWidget(komponen);
-    return baris;
-}
-
-QPushButton* Jendela::tombol(const QString& teks, std::function<void()> aksi, const char* namaGaya) {
-    QPushButton* tombol = new QPushButton(teks);
-    if (namaGaya[0]) tombol->setObjectName(namaGaya);
-    tombol->setCursor(Qt::PointingHandCursor);
-    connect(tombol, &QPushButton::clicked, this, aksi);
-    return tombol;
-}
-
-QDateEdit* Jendela::tglEdit(const QDate& awal) {
-    QDateEdit* input = new QDateEdit(awal);
-    input->setCalendarPopup(true);
-    input->setDisplayFormat("yyyy-MM-dd");
-    return input;
-}
-
-QTableWidget* Jendela::tabel(const QStringList& judulKolom, int jumlahBaris) {
-    QTableWidget* tabel = new QTableWidget(jumlahBaris, judulKolom.size());
-    tabel->setHorizontalHeaderLabels(judulKolom);
-    tabel->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-    tabel->verticalHeader()->hide();
-    tabel->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    tabel->setSelectionMode(QAbstractItemView::NoSelection);
-    tabel->setMinimumHeight(std::max(200, jumlahBaris * 40 + 46));
-    return tabel;
-}
-
-void Jendela::muatUlang() {
-    QTimer::singleShot(0, this, [this] { tampilkanHalaman(nav->currentRow()); });
-}
-
+void Jendela::muatUlang() { QTimer::singleShot(0, this, [this] { tampilkanHalaman(nav->currentRow()); }); }
+void Jendela::keluar() { QTimer::singleShot(0, this, [this] { tampilkanLogin(); }); }
 void Jendela::cekSimpan(bool berhasil, const QString& pesanSukses) {
-    if (!berhasil) {
-        QMessageBox::warning(this, "easyClass",
-            "Gagal memproses. Pastikan data lengkap, valid, dan tidak mengandung tanda koma (,).");
-    } else {
-        statusBar()->showMessage(pesanSukses, 2500);
-    }
+    if (berhasil) statusBar()->showMessage(pesanSukses, 2500);
+    else peringatan("Gagal memproses. Pastikan data lengkap, valid, dan tidak mengandung tanda koma (,).");
     muatUlang();
 }
 
-void Jendela::peringatan(const QString& pesan) { QMessageBox::warning(this, "easyClass", pesan); }
-
-void Jendela::keluar() {
-    QTimer::singleShot(0, this, [this] { tampilkanLogin(); });
-}
-
-// =====================================================
-// 4c. Dialog isian
-// =====================================================
+// Dialog isian
 bool Jendela::dialogForm(const QString& judul, const vector<std::pair<QString, QWidget*>>& isian) {
     QDialog dialog(this);
     dialog.setWindowTitle(judul);
     dialog.setMinimumWidth(400);
     QFormLayout* form = new QFormLayout(&dialog);
-    form->setSpacing(12);
-    form->setContentsMargins(20, 20, 20, 20);
-    for (const auto& baris : isian) form->addRow(baris.first, baris.second);
-
-    QDialogButtonBox* tombolDialog = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    tombolDialog->button(QDialogButtonBox::Ok)->setText("Simpan");
-    tombolDialog->button(QDialogButtonBox::Cancel)->setText("Batal");
-    form->addRow(tombolDialog);
-    connect(tombolDialog, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(tombolDialog, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-
+    form->setSpacing(12); form->setContentsMargins(20, 20, 20, 20);
+    for (const auto& b : isian) form->addRow(b.first, b.second);
+    QDialogButtonBox* tb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    tb->button(QDialogButtonBox::Ok)->setText("Simpan"); tb->button(QDialogButtonBox::Cancel)->setText("Batal");
+    form->addRow(tb);
+    connect(tb, &QDialogButtonBox::accepted, &dialog, &QDialog::accept); connect(tb, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     bool disimpan = dialog.exec() == QDialog::Accepted;
-    for (const auto& baris : isian) {
-        baris.second->setParent(this);
-        baris.second->hide();
-        baris.second->deleteLater();
+    for (const auto& b : isian) {  // selamatkan isian dari penghancuran dialog agar nilainya masih bisa dibaca
+        b.second->setParent(this);
+        b.second->hide();
+        b.second->deleteLater();
     }
     return disimpan;
 }
-
-void Jendela::dialogFormSiswa(const string& idYangDiubah) {
-    bool tambahBaru = idYangDiubah.empty();
-    Siswa lama = tambahBaru ? Siswa{} : ambilSiswa(idYangDiubah);
-    string idTampil = tambahBaru ? buatIdBerikutnya("siswa.csv", 'S') : idYangDiubah;
-
-    QLineEdit* inputId = new QLineEdit(keQt(idTampil));
-    inputId->setReadOnly(!tambahBaru);
-    QLineEdit* inputNama = new QLineEdit(keQt(lama.namaSiswa));
-    QLineEdit* inputOrtu = new QLineEdit(keQt(lama.namaOrangTua));
-    QLineEdit* inputTelepon = new QLineEdit(keQt(lama.noTelepon));
-    QLineEdit* inputSandi = new QLineEdit(keQt(tambahBaru ? string(SANDI_BAWAAN) : ambilSandi(idYangDiubah)));
-
-    QString judul = tambahBaru ? "Tambah Siswa" : "Ubah Data Siswa";
-    if (!dialogForm(judul, {{"ID Siswa", inputId}, {"Nama Lengkap", inputNama},
-                                 {"Nama Orang Tua", inputOrtu}, {"No. Telepon", inputTelepon},
-                                 {"Password Wali Murid", inputSandi}})) return;
-
-    if (inputSandi->text().trimmed().length() < 6) {
-        peringatan("Password minimal 6 karakter.");
-        return;
-    }
-    Siswa siswaBaru{keStd(inputId->text().toUpper()), keStd(inputNama->text()), kelas,
-                    keStd(inputOrtu->text()), keStd(inputTelepon->text())};
-    bool berhasil = tambahBaru ? tambahSiswa(siswaBaru) : ubahSiswa(idYangDiubah, siswaBaru);
-    if (berhasil) simpanSandi(siswaBaru.idSiswa, keStd(inputSandi->text()));
-    cekSimpan(berhasil, "Data siswa berhasil disimpan.");
+void Jendela::dialogFormSiswa(const string& idLama) {
+    bool baru = idLama.empty();
+    Siswa lama = baru ? Siswa{} : ambilSiswa(idLama);
+    QLineEdit* inId = input(keQt(baru ? buatIdBerikutnya("siswa.csv", 'S') : idLama));
+    inId->setReadOnly(!baru);
+    QLineEdit* inNama = input(keQt(lama.namaSiswa)); QLineEdit* inOrtu = input(keQt(lama.namaOrangTua));
+    QLineEdit* inTelp = input(keQt(lama.noTelepon));
+    QLineEdit* inSandi = input(keQt(baru ? string(SANDI_BAWAAN) : ambilSandi(idLama)));
+    if (!dialogForm(baru ? "Tambah Siswa" : "Ubah Data Siswa", {{"ID Siswa", inId}, {"Nama Lengkap", inNama},
+            {"Nama Orang Tua", inOrtu}, {"No. Telepon", inTelp}, {"Password Wali Murid", inSandi}})) return;
+    if (inSandi->text().trimmed().length() < 6) return peringatan("Password minimal 6 karakter.");
+    Siswa s{keStd(inId->text().toUpper()), keStd(inNama->text()), kelas, keStd(inOrtu->text()), keStd(inTelp->text())};
+    bool ok = baru ? tambahSiswa(s) : ubahSiswa(idLama, s);
+    if (ok) simpanSandi(s.idSiswa, keStd(inSandi->text()));
+    cekSimpan(ok, "Data siswa berhasil disimpan.");
 }
-
-void Jendela::dialogAturSandi(const string& idSiswa, const string& namaSiswa) {
-    QLineEdit* inputSandi = new QLineEdit(SANDI_BAWAAN);
-    if (!dialogForm("Atur Password · " + keQt(namaSiswa), {{"Password Baru", inputSandi}})) return;
-    if (inputSandi->text().trimmed().length() < 6) {
-        peringatan("Password minimal 6 karakter.");
-        return;
-    }
-    cekSimpan(simpanSandi(idSiswa, keStd(inputSandi->text())), "Password wali murid diperbarui.");
+void Jendela::dialogAturSandi(const string& id, const string& namaSiswa) {
+    QLineEdit* inSandi = input(SANDI_BAWAAN);
+    if (!dialogForm("Atur Password · " + keQt(namaSiswa), {{"Password Baru", inSandi}})) return;
+    if (inSandi->text().trimmed().length() < 6) return peringatan("Password minimal 6 karakter.");
+    cekSimpan(simpanSandi(id, keStd(inSandi->text())), "Password wali murid diperbarui.");
 }
-
 void Jendela::dialogAjukanIzin() {
-    QDateEdit* inputTanggal = tglEdit();
-    QComboBox* pilihJenis = new QComboBox;
-    pilihJenis->addItems({"Sakit", "Keperluan keluarga", "Lainnya"});
-    QLineEdit* inputAlasan = new QLineEdit;
-    inputAlasan->setPlaceholderText("Alasan tidak masuk");
-    QPushButton* tombolBukti = new QPushButton("Pilih Foto atau PDF...");
-    connect(tombolBukti, &QPushButton::clicked, tombolBukti, [tombolBukti] {
-        QString jalur = QFileDialog::getOpenFileName(tombolBukti, "Pilih Bukti Izin", "", "Bukti (*.png *.jpg *.jpeg *.pdf)");
+    QDateEdit* inTgl = tglEdit();
+    QComboBox* jenis = new QComboBox;
+    jenis->addItems({"Sakit", "Keperluan keluarga", "Lainnya"});
+    QLineEdit* inAlasan = input("", "Alasan tidak masuk");
+    QPushButton* tbBukti = new QPushButton("Pilih Foto atau PDF...");
+    connect(tbBukti, &QPushButton::clicked, tbBukti, [tbBukti] {
+        QString jalur = QFileDialog::getOpenFileName(tbBukti, "Pilih Bukti Izin", "", "Bukti (*.png *.jpg *.jpeg *.pdf)");
         if (jalur.isEmpty()) return;
-        tombolBukti->setProperty("jalur", jalur);
-        tombolBukti->setText(QFileInfo(jalur).fileName());
+        tbBukti->setProperty("jalur", jalur);
+        tbBukti->setText(QFileInfo(jalur).fileName());
     });
-
-    if (!dialogForm("Ajukan Izin Tidak Masuk", {{"Tanggal", inputTanggal}, {"Jenis Izin", pilihJenis},
-                                                      {"Alasan", inputAlasan}, {"Bukti (wajib)", tombolBukti}})) return;
-
-    QString jalurBukti = tombolBukti->property("jalur").toString();
-    if (jalurBukti.isEmpty()) {
-        peringatan("Bukti pendukung wajib dilampirkan (foto surat dokter/keterangan atau PDF).");
-        return;
-    }
-    string tanggal = keStd(inputTanggal->date().toString("yyyy-MM-dd"));
-    if (!ajukanIzin(idSiswa, tanggal, keStd(inputAlasan->text()))) {
-        cekSimpan(false);
-        return;
-    }
-
+    if (!dialogForm("Ajukan Izin Tidak Masuk", {{"Tanggal", inTgl}, {"Jenis Izin", jenis}, {"Alasan", inAlasan}, {"Bukti (wajib)", tbBukti}})) return;
+    QString jalur = tbBukti->property("jalur").toString();
+    if (jalur.isEmpty()) return peringatan("Bukti pendukung wajib dilampirkan (foto surat dokter/keterangan atau PDF).");
+    if (!ajukanIzin(idSiswa, keStd(inTgl->date().toString("yyyy-MM-dd")), keStd(inAlasan->text()))) return cekSimpan(false);
     string idIzin = idBarisTerakhir("izin.csv");
-    string namaBerkas = idIzin + "." + keStd(QFileInfo(jalurBukti).suffix());
+    string berkas = idIzin + "." + keStd(QFileInfo(jalur).suffix());
     QDir().mkpath(keQt(folderData + "/bukti"));
-    QString tujuan = keQt(folderData + "/bukti/" + namaBerkas);
+    QString tujuan = keQt(folderData + "/bukti/" + berkas);
     QFile::remove(tujuan);
-    bool berhasil = QFile::copy(jalurBukti, tujuan);
-    if (berhasil) berhasil = gantiBaris("izin_detail.csv", {idIzin}, idIzin + "," + keStd(pilihJenis->currentText()) + "," + namaBerkas);
-    cekSimpan(berhasil, "Pengajuan izin berhasil dikirim beserta bukti.");
+    bool ok = QFile::copy(jalur, tujuan) && gantiBaris("izin_detail.csv", {idIzin}, idIzin + "," + keStd(jenis->currentText()) + "," + berkas);
+    cekSimpan(ok, "Pengajuan izin berhasil dikirim beserta bukti.");
 }
-
 void Jendela::dialogTambahTugas() {
-    QComboBox* pilihMapel = new QComboBox;
-    pilihMapel->setEditable(true);
-    pilihMapel->addItems({"Matematika", "B. Indonesia", "IPAS", "PJOK", "Seni Budaya"});
-    QLineEdit* inputDeskripsi = new QLineEdit;
-    inputDeskripsi->setPlaceholderText("Contoh: Soal perkalian hal. 24");
-    QDateEdit* inputTenggat = tglEdit(QDate::currentDate().addDays(2));
-
-    if (!dialogForm("Tambah Tugas Harian", {{"Mata Pelajaran", pilihMapel},
-                                                  {"Deskripsi Tugas", inputDeskripsi}, {"Tenggat", inputTenggat}})) return;
-
-    bool berhasil = tambahTugas(keStd(pilihMapel->currentText()), keStd(inputDeskripsi->text()),
-                                keStd(inputTenggat->date().toString("yyyy-MM-dd")));
-    if (berhasil) {
-        string idTugas = idBarisTerakhir("tugas.csv");
-        gantiBaris("tugas_kelas.csv", {idTugas}, idTugas + "," + kelas);
-    }
-    cekSimpan(berhasil, "Tugas baru berhasil ditambahkan.");
+    QComboBox* mapel = new QComboBox;
+    mapel->setEditable(true); mapel->addItems({"Matematika", "B. Indonesia", "IPAS", "PJOK", "Seni Budaya"});
+    QLineEdit* inDesk = input("", "Contoh: Soal perkalian hal. 24");
+    QDateEdit* inTenggat = tglEdit(QDate::currentDate().addDays(2));
+    if (!dialogForm("Tambah Tugas Harian", {{"Mata Pelajaran", mapel}, {"Deskripsi Tugas", inDesk}, {"Tenggat", inTenggat}})) return;
+    bool ok = tambahTugas(keStd(mapel->currentText()), keStd(inDesk->text()), keStd(inTenggat->date().toString("yyyy-MM-dd")));
+    if (ok) gantiBaris("tugas_kelas.csv", {idBarisTerakhir("tugas.csv")}, idBarisTerakhir("tugas.csv") + "," + kelas);
+    cekSimpan(ok, "Tugas baru berhasil ditambahkan.");
 }
-
 void Jendela::dialogBuatPengumuman() {
-    QLineEdit* inputJudul = new QLineEdit;
-    inputJudul->setPlaceholderText("Judul pengumuman");
-    QLineEdit* inputIsi = new QLineEdit;
-    inputIsi->setPlaceholderText("Tulis informasi untuk wali murid");
-    QComboBox* pilihPrioritas = new QComboBox;
-    pilihPrioritas->addItems({"Penting", "Sedang", "Biasa"});
-
-    if (!dialogForm("Buat Pengumuman Kelas", {{"Judul", inputJudul}, {"Isi Pengumuman", inputIsi},
-                                                    {"Prioritas", pilihPrioritas}})) return;
-
-    bool berhasil = buatPengumuman(keStd(inputJudul->text()), keStd(inputIsi->text()), keStd(pilihPrioritas->currentText()));
-    if (berhasil) {
-        string idPengumuman = idBarisTerakhir("pengumuman.csv");
-        gantiBaris("info_kelas.csv", {idPengumuman}, idPengumuman + "," + kelas);
-    }
-    cekSimpan(berhasil, "Pengumuman berhasil diterbitkan.");
+    QLineEdit* inJudul = input("", "Judul pengumuman"); QLineEdit* inIsi = input("", "Tulis informasi untuk wali murid");
+    QComboBox* prioritas = new QComboBox;
+    prioritas->addItems({"Penting", "Sedang", "Biasa"});
+    if (!dialogForm("Buat Pengumuman Kelas", {{"Judul", inJudul}, {"Isi Pengumuman", inIsi}, {"Prioritas", prioritas}})) return;
+    bool ok = buatPengumuman(keStd(inJudul->text()), keStd(inIsi->text()), keStd(prioritas->currentText()));
+    if (ok) gantiBaris("info_kelas.csv", {idBarisTerakhir("pengumuman.csv")}, idBarisTerakhir("pengumuman.csv") + "," + kelas);
+    cekSimpan(ok, "Pengumuman berhasil diterbitkan.");
 }
 
-// =====================================================
-// 4d. Ringkasan siswa
-// =====================================================
-void Jendela::tambahKartuKehadiran(const string& idSiswa) {
-    int hadir = hitungKehadiran(idSiswa, "Hadir");
-    int izin = hitungKehadiran(idSiswa, "Izin");
-    int sakit = hitungKehadiran(idSiswa, "Sakit");
-    int alpa = hitungKehadiran(idSiswa, "Alpa");
-    int total = hadir + izin + sakit + alpa;
-    int persen = (total > 0) ? (hadir * 100 / total) : 0;
-
-    QHBoxLayout* baris = new QHBoxLayout;
-    baris->setSpacing(12);
-    baris->addWidget(kartuAngka("Hadir", QString("%1 hari").arg(hadir), warna.hijau));
-    baris->addWidget(kartuAngka("Izin", QString("%1 hari").arg(izin), warna.kuning));
-    baris->addWidget(kartuAngka("Sakit", QString("%1 hari").arg(sakit), warna.utama));
-    baris->addWidget(kartuAngka("Alpa", QString("%1 hari").arg(alpa), warna.merah));
-    baris->addWidget(kartuAngka("Total Kehadiran", QString("%1%").arg(persen), "", persen));
-    layout->addLayout(baris);
+// Ringkasan siswa dan daftar izin
+void Jendela::tambahKartuKehadiran(const string& id) {
+    int hadir = hitungKehadiran(id, "Hadir"), izin = hitungKehadiran(id, "Izin");
+    int sakit = hitungKehadiran(id, "Sakit"), alpa = hitungKehadiran(id, "Alpa");
+    int total = hadir + izin + sakit + alpa, persen = total > 0 ? hadir * 100 / total : 0;
+    layout->addLayout(barisAngka({{"Hadir", QString("%1 hari").arg(hadir), warna.hijau},
+                                  {"Izin", QString("%1 hari").arg(izin), warna.kuning},
+                                  {"Sakit", QString("%1 hari").arg(sakit), warna.utama},
+                                  {"Alpa", QString("%1 hari").arg(alpa), warna.merah},
+                                  {"Total Kehadiran", QString("%1%").arg(persen), "", persen}}));
 }
-
-void Jendela::tambahTugasDanPengumumanTerbaru() {
-    QVBoxLayout* isiTugas;
-    QFrame* kartuTugas = buatKartu(&isiTugas);
-    isiTugas->addWidget(buatLabel("Tugas yang perlu dikerjakan", "subjudul"));
-    int jumlahTugas = 0;
-    for (const Tugas& tugas : tugasDiKelas()) {
-        if (jumlahTugas == 3) break;
-        isiTugas->addWidget(barisInfo(keQt(tugas.mataPelajaran), keQt(tugas.deskripsi),
-                                          {labelStatus("Tenggat " + tanggalIndonesia(tugas.tenggatWaktu), "biru")}));
-        jumlahTugas++;
-    }
-    if (jumlahTugas == 0) isiTugas->addWidget(buatLabel("Belum ada tugas aktif.", "redup"));
-    layout->addWidget(kartuTugas);
-
-    QVBoxLayout* isiInfo;
-    QFrame* kartuInfo = buatKartu(&isiInfo);
-    isiInfo->addWidget(buatLabel("Pengumuman terbaru", "subjudul"));
-    int jumlahInfo = 0;
-    for (const Pengumuman& p : pengumumanDiKelas()) {
-        if (jumlahInfo == 2) break;
-        isiInfo->addWidget(barisInfo(keQt(p.judul), keQt(p.isiPengumuman),
-                                         {labelStatus(keQt(p.prioritas), warnaStatus(p.prioritas))}));
-        jumlahInfo++;
-    }
-    if (jumlahInfo == 0) isiInfo->addWidget(buatLabel("Belum ada pengumuman.", "redup"));
-    layout->addWidget(kartuInfo);
+void Jendela::ringkasanSiswa(const string& id) {
+    tambahKartuKehadiran(id);
+    layout->addWidget(kartuDaftar("Tugas yang perlu dikerjakan", "Belum ada tugas aktif.", tugasDiKelas(), 3, [](const Tugas& t) {
+        return barisInfo(keQt(t.mataPelajaran), keQt(t.deskripsi), {lencana("Tenggat " + tanggalIndonesia(t.tenggatWaktu), "biru")});
+    }));
+    layout->addWidget(kartuDaftar("Pengumuman terbaru", "Belum ada pengumuman.", pengumumanDiKelas(), 2, [](const Pengumuman& p) {
+        return barisInfo(keQt(p.judul), keQt(p.isiPengumuman), {lencana(keQt(p.prioritas), jenisStatus(p.prioritas))});
+    }));
 }
-
-void Jendela::tampilkanRingkasanSiswa(const string& idSiswa) {
-    tambahKartuKehadiran(idSiswa);
-    tambahTugasDanPengumumanTerbaru();
-}
-
 QWidget* Jendela::buatDaftarIzin(const vector<vector<string>>& daftar) {
-    QWidget* wadah = new QWidget;
-    QVBoxLayout* tata = new QVBoxLayout(wadah);
-    tata->setContentsMargins(0, 0, 0, 0);
-    tata->setSpacing(12);
-    if (daftar.empty()) {
-        QLabel* kosong = buatLabel("Belum ada pengajuan izin.", "redup");
-        kosong->setAlignment(Qt::AlignCenter);
-        tata->addWidget(kosong);
-        return wadah;
-    }
-    for (const vector<string>& izin : daftar) {
-        string idIzin = izin[0], idSiswa = izin[1], tanggal = izin[2], status = izin[4];
-        vector<string> detail = cariBaris("izin_detail.csv", {idIzin});
-        string jenis = detail[1].empty() ? "Izin" : detail[1];
-        string berkasBukti = detail[2];
-
-        QString judul = tanggalIndonesia(tanggal) + " · " + keQt(jenis);
-        if (guru) judul = keQt(ambilSiswa(idSiswa).namaSiswa) + " · " + judul;
-
-        vector<QWidget*> sisiKanan;
-        if (!berkasBukti.empty()) {
-            QPushButton* tombolBukti = tombol("Bukti (" + keQt(berkasBukti) + ")", [this, berkasBukti] {
-                QDesktopServices::openUrl(QUrl::fromLocalFile(keQt(folderData + "/bukti/" + berkasBukti)));
-            }, "lembut");
-            sisiKanan.push_back(tombolBukti);
-        }
-        sisiKanan.push_back(labelStatus(keQt(status), warnaStatus(status)));
+    Isi v;
+    for (const vector<string>& iz : daftar) {
+        string idIzin = iz[0], idS = iz[1], tgl = iz[2], status = iz[4];
+        vector<string> det = cariBaris("izin_detail.csv", {idIzin});
+        string jenis = det[1].empty() ? "Izin" : det[1], bukti = det[2];
+        QString judul = tanggalIndonesia(tgl) + " · " + keQt(jenis);
+        if (guru) judul = keQt(ambilSiswa(idS).namaSiswa) + " · " + judul;
+        Isi kanan;
+        if (!bukti.empty())
+            kanan.push_back(tombol("Bukti (" + keQt(bukti) + ")", [bukti] {
+                QDesktopServices::openUrl(QUrl::fromLocalFile(keQt(folderData + "/bukti/" + bukti)));
+            }, "lembut"));
+        kanan.push_back(lencana(keQt(status), jenisStatus(status)));
         if (guru && status == "Menunggu") {
-            sisiKanan.push_back(tombol("Setujui", [this, idIzin, idSiswa, tanggal, jenis] {
-                bool berhasil = prosesPersetujuanIzin(idIzin, "Disetujui");
-                if (berhasil && jenis == "Sakit") catatAbsensi(idSiswa, tanggal, "Sakit");
-                cekSimpan(berhasil, "Pengajuan izin disetujui.");
+            kanan.push_back(tombol("Setujui", [this, idIzin, idS, tgl, jenis] {
+                bool ok = prosesPersetujuanIzin(idIzin, "Disetujui");
+                if (ok && jenis == "Sakit") catatAbsensi(idS, tgl, "Sakit");
+                cekSimpan(ok, "Pengajuan izin disetujui.");
             }, "hijau"));
-            sisiKanan.push_back(tombol("Tolak", [this, idIzin] {
-                cekSimpan(prosesPersetujuanIzin(idIzin, "Ditolak"), "Pengajuan izin ditolak.");
-            }, "merah"));
+            kanan.push_back(tombol("Tolak", [this, idIzin] { cekSimpan(prosesPersetujuanIzin(idIzin, "Ditolak"), "Pengajuan izin ditolak."); }, "merah"));
         }
-        tata->addWidget(barisInfo(judul, keQt(izin[3]), sisiKanan));
+        v.push_back(barisInfo(judul, keQt(iz[3]), kanan));
     }
-    return wadah;
+    if (v.empty()) {
+        QLabel* kosong = lbl("Belum ada pengajuan izin.", "redup");
+        kosong->setAlignment(Qt::AlignCenter);
+        v.push_back(kosong);
+    }
+    return wadah(vbox(v, 12));
 }
 
-// =====================================================
-// 4e. Halaman beranda, siswa, dan absensi
-// =====================================================
+// Halaman beranda, siswa, absensi
 void Jendela::halBeranda() {
-    if (!guru) {
-        tampilkanRingkasanSiswa(idSiswa);
-        return;
-    }
-    vector<vector<string>> izinMenunggu;
-    for (const vector<string>& izin : barisKelasIni("izin.csv")) {
-        if (izin[4] == "Menunggu") izinMenunggu.push_back(izin);
-    }
-    string tanggalTerakhir = "-";
-    vector<vector<string>> semuaAbsensi = barisKelasIni("absensi.csv");
-    for (const vector<string>& absen : semuaAbsensi) {
-        if (absen[2] > tanggalTerakhir) tanggalTerakhir = absen[2];
-    }
-    int hadirTerakhir = 0;
-    for (const vector<string>& absen : semuaAbsensi) {
-        if (absen[2] == tanggalTerakhir && absen[3] == "Hadir") hadirTerakhir++;
-    }
-
-    QHBoxLayout* baris = new QHBoxLayout;
-    baris->setSpacing(12);
-    baris->addWidget(kartuAngka("Jumlah Siswa", QString::number(siswaDiKelas().size()), warna.utama));
-    baris->addWidget(kartuAngka("Hadir · " + tanggalIndonesia(tanggalTerakhir), QString::number(hadirTerakhir), warna.hijau));
-    baris->addWidget(kartuAngka("Izin Menunggu", QString::number(izinMenunggu.size()), warna.kuning));
-    baris->addWidget(kartuAngka("Pengumuman", QString::number(pengumumanDiKelas().size()), ""));
-    layout->addLayout(baris);
-
-    QVBoxLayout* isiIzin;
-    QFrame* kartuIzin = buatKartu(&isiIzin);
-    isiIzin->addWidget(buatLabel("Izin menunggu keputusan", "subjudul"));
-    isiIzin->addWidget(buatLabel("Periksa bukti lalu setujui atau tolak", "redup"));
-    isiIzin->addWidget(buatDaftarIzin(izinMenunggu));
-    layout->addWidget(kartuIzin);
-
-    QVBoxLayout* isiAksi;
-    QFrame* kartuAksi = buatKartu(&isiAksi);
-    isiAksi->addWidget(buatLabel("Aksi cepat", "subjudul"));
-    QHBoxLayout* barisAksi = new QHBoxLayout;
-    barisAksi->setSpacing(12);
-    barisAksi->addWidget(tombol("Catat Absensi", [this] { nav->setCurrentRow(2); }));
-    barisAksi->addWidget(tombol("Buat Pengumuman", [this] { dialogBuatPengumuman(); }, "lembut"));
-    barisAksi->addWidget(tombol("Beri Tugas", [this] { dialogTambahTugas(); }, "lembut"));
-    barisAksi->addStretch();
-    isiAksi->addLayout(barisAksi);
-    layout->addWidget(kartuAksi);
+    if (!guru) return ringkasanSiswa(idSiswa);
+    vector<vector<string>> menunggu, absensi = barisKelasIni("absensi.csv");
+    for (const auto& iz : barisKelasIni("izin.csv")) if (iz[4] == "Menunggu") menunggu.push_back(iz);
+    string terakhir = "-";
+    for (const auto& a : absensi) terakhir = std::max(terakhir, a[2]);
+    int hadir = 0;
+    for (const auto& a : absensi) hadir += (a[2] == terakhir && a[3] == "Hadir");
+    layout->addLayout(barisAngka({{"Jumlah Siswa", QString::number(siswaDiKelas().size()), warna.utama},
+                                  {"Hadir · " + tanggalIndonesia(terakhir), QString::number(hadir), warna.hijau},
+                                  {"Izin Menunggu", QString::number(menunggu.size()), warna.kuning},
+                                  {"Pengumuman", QString::number(pengumumanDiKelas().size()), ""}}));
+    layout->addWidget(kartu({lbl("Izin menunggu keputusan", "subjudul"), lbl("Periksa bukti lalu setujui atau tolak", "redup"),
+                             buatDaftarIzin(menunggu)}));
+    layout->addWidget(kartu({lbl("Aksi cepat", "subjudul"),
+                             hbox({tombol("Catat Absensi", [this] { nav->setCurrentRow(2); }),
+                                   tombol("Buat Pengumuman", [this] { dialogBuatPengumuman(); }, "lembut"),
+                                   tombol("Beri Tugas", [this] { dialogTambahTugas(); }, "lembut"), nullptr}, 12)}));
 }
-
 void Jendela::halSiswa() {
-    QVBoxLayout* isi;
-    QFrame* kartu = buatKartu(&isi);
-    QHBoxLayout* atas = new QHBoxLayout;
-    atas->addLayout(header("Kelola Data Siswa", "Kelola data siswa kelas " + keQt(kelas)), 1);
-    atas->addWidget(tombol("Tambah Siswa", [this] { dialogFormSiswa(""); }));
-    isi->addLayout(atas);
-
-    QLineEdit* inputCari = new QLineEdit(kataCari);
-    inputCari->setPlaceholderText("Cari siswa");
-    isi->addWidget(inputCari);
-    connect(inputCari, &QLineEdit::textChanged, this, [this](const QString& teks) {
-        kataCari = teks;
-        muatUlang();
-    });
-
+    QLineEdit* cari = input(kataCari, "Cari siswa");
+    connect(cari, &QLineEdit::textChanged, this, [this](const QString& t) { kataCari = t; muatUlang(); });
     vector<Siswa> daftar;
-    for (const Siswa& siswa : siswaDiKelas()) {
-        QString idDanNama = keQt(siswa.idSiswa + " " + siswa.namaSiswa);
-        if (kataCari.isEmpty() || idDanNama.contains(kataCari, Qt::CaseInsensitive)) daftar.push_back(siswa);
+    vector<QStringList> data;
+    for (const Siswa& s : siswaDiKelas()) {
+        if (!kataCari.isEmpty() && !keQt(s.idSiswa + " " + s.namaSiswa).contains(kataCari, Qt::CaseInsensitive)) continue;
+        daftar.push_back(s);
+        data.push_back({keQt(s.idSiswa), keQt(s.namaSiswa), keQt(s.namaOrangTua), keQt(s.noTelepon)});
     }
-
-    QTableWidget* tbl = this->tabel({"ID", "Nama Siswa", "Orang Tua", "Telepon", "Aksi"}, (int)daftar.size());
+    QTableWidget* tbl = tabel({"ID", "Nama Siswa", "Orang Tua", "Telepon", "Aksi"}, data);
     tbl->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     tbl->horizontalHeader()->setSectionResizeMode(4, QHeaderView::ResizeToContents);
     tbl->setMinimumHeight(std::max(220, (int)daftar.size() * 48 + 46));
-    for (int baris = 0; baris < (int)daftar.size(); baris++) {
-        const Siswa& siswa = daftar[baris];
-        tbl->setItem(baris, 0, new QTableWidgetItem(keQt(siswa.idSiswa)));
-        tbl->setItem(baris, 1, new QTableWidgetItem(keQt(siswa.namaSiswa)));
-        tbl->setItem(baris, 2, new QTableWidgetItem(keQt(siswa.namaOrangTua)));
-        tbl->setItem(baris, 3, new QTableWidgetItem(keQt(siswa.noTelepon)));
-
-        string id = siswa.idSiswa, nama = siswa.namaSiswa;
+    for (int i = 0; i < (int)daftar.size(); i++) {
+        string id = daftar[i].idSiswa, nm = daftar[i].namaSiswa;
+        QHBoxLayout* aksi = hbox({tombol("Ubah", [this, id] { dialogFormSiswa(id); }, "lembut"),
+                                  tombol("Password", [this, id, nm] { dialogAturSandi(id, nm); }, "lembut"),
+                                  tombol("Hapus", [this, id, nm] {
+                                      if (QMessageBox::question(this, "Hapus Siswa", "Hapus data " + keQt(nm) + " beserta riwayatnya?") == QMessageBox::Yes)
+                                          cekSimpan(hapusSiswa(id), "Data siswa dihapus.");
+                                  }, "merah")}, 8);
         QWidget* kolomAksi = new QWidget;
-        QHBoxLayout* tataAksi = new QHBoxLayout(kolomAksi);
-        tataAksi->setContentsMargins(4, 4, 4, 4);
-        tataAksi->setSpacing(8);
-        tataAksi->addWidget(tombol("Ubah", [this, id] { dialogFormSiswa(id); }, "lembut"));
-        tataAksi->addWidget(tombol("Password", [this, id, nama] { dialogAturSandi(id, nama); }, "lembut"));
-        tataAksi->addWidget(tombol("Hapus", [this, id, nama] {
-            auto jawaban = QMessageBox::question(this, "Hapus Siswa", "Hapus data " + keQt(nama) + " beserta riwayatnya?");
-            if (jawaban == QMessageBox::Yes) cekSimpan(hapusSiswa(id), "Data siswa dihapus.");
-        }, "merah"));
-        tbl->setCellWidget(baris, 4, kolomAksi);
-        tbl->setRowHeight(baris, 48);
+        kolomAksi->setLayout(aksi);
+        aksi->setContentsMargins(4, 4, 4, 4);
+        tbl->setCellWidget(i, 4, kolomAksi);
+        tbl->setRowHeight(i, 48);
     }
-    isi->addWidget(tbl);
-    layout->addWidget(kartu);
+    layout->addWidget(kartu({kepala("Kelola Data Siswa", "Kelola data siswa kelas " + keQt(kelas),
+                                    {tombol("Tambah Siswa", [this] { dialogFormSiswa(""); })}), cari, tbl}));
 }
-
 void Jendela::simpanAbsensi(const string& tanggal) {
     std::map<string, string> tersimpan = statusTersimpanPada(tanggal);
-    bool semuaBerhasil = true;
-    int jumlahDisimpan = 0;
-    for (const Siswa& siswa : siswaDiKelas()) {
-        string status = statusAktif(siswa.idSiswa, tersimpan);
+    bool semuaOk = true;
+    int jumlah = 0;
+    for (const Siswa& s : siswaDiKelas()) {
+        string status = statusAktif(s.idSiswa, tersimpan);
         if (status.empty()) continue;
-
-        string keterangan;
-        if (status != "Hadir") keterangan = keteranganAktif(siswa.idSiswa, tanggal);
-        if (!keterangan.empty() && !teksValid(keterangan)) {
-            semuaBerhasil = false;
-            continue;
-        }
-        if (!catatAbsensi(siswa.idSiswa, tanggal, status)) semuaBerhasil = false;
-        string barisKeterangan;
-        if (!keterangan.empty()) barisKeterangan = siswa.idSiswa + "," + tanggal + "," + keterangan;
-        if (!gantiBaris("ket.csv", {siswa.idSiswa, tanggal}, barisKeterangan)) semuaBerhasil = false;
-        jumlahDisimpan++;
+        string ket = status != "Hadir" ? keteranganAktif(s.idSiswa, tanggal) : "";
+        if (!ket.empty() && !teksValid(ket)) { semuaOk = false; continue; }
+        if (!catatAbsensi(s.idSiswa, tanggal, status)) semuaOk = false;
+        if (!gantiBaris("ket.csv", {s.idSiswa, tanggal}, ket.empty() ? "" : s.idSiswa + "," + tanggal + "," + ket)) semuaOk = false;
+        jumlah++;
     }
-    if (jumlahDisimpan == 0) {
-        QMessageBox::information(this, "easyClass", "Pilih minimal satu status kehadiran siswa terlebih dahulu.");
-        return;
-    }
+    if (jumlah == 0) { QMessageBox::information(this, "easyClass", "Pilih minimal satu status kehadiran siswa terlebih dahulu."); return; }
     tmpAbsen.clear();
     tmpKet.clear();
-    cekSimpan(semuaBerhasil, QString("Absensi %1 siswa berhasil disimpan.").arg(jumlahDisimpan));
+    cekSimpan(semuaOk, QString("Absensi %1 siswa berhasil disimpan.").arg(jumlah));
 }
-
 void Jendela::halAbsensi() {
-    string tanggal = keStd(tanggalAbsensi.toString("yyyy-MM-dd"));
+    string tgl = keStd(tanggalAbsensi.toString("yyyy-MM-dd"));
     vector<Siswa> daftar = siswaDiKelas();
-    std::map<string, string> tersimpan = statusTersimpanPada(tanggal);
-
-    int hadir = 0, sakit = 0, izin = 0, alpa = 0, belumDiisi = 0;
-    for (const Siswa& siswa : daftar) {
-        string status = statusAktif(siswa.idSiswa, tersimpan);
-        if (status == "Hadir") hadir++;
-        else if (status == "Sakit") sakit++;
-        else if (status == "Izin") izin++;
-        else if (status == "Alpa") alpa++;
-        else belumDiisi++;
-    }
-    int total = (int)daftar.size();
-    int persenHadir = (total > 0) ? (hadir * 100 / total) : 0;
-
-    QHBoxLayout* barisRingkasan = new QHBoxLayout;
-    barisRingkasan->setSpacing(12);
-    barisRingkasan->addWidget(kartuAngka("Hadir", QString("%1 siswa").arg(hadir), warna.hijau));
-    barisRingkasan->addWidget(kartuAngka("Sakit", QString("%1 siswa").arg(sakit), warna.utama));
-    barisRingkasan->addWidget(kartuAngka("Izin", QString("%1 siswa").arg(izin), warna.kuning));
-    barisRingkasan->addWidget(kartuAngka("Alpa", QString("%1 siswa").arg(alpa), warna.merah));
-    barisRingkasan->addWidget(kartuAngka("Persentase Hadir", QString("%1%").arg(persenHadir), "", persenHadir));
-    layout->addLayout(barisRingkasan);
-
-    QVBoxLayout* isi;
-    QFrame* kartu = buatKartu(&isi);
-    bool adaPerubahan = !tmpAbsen.empty() || !tmpKet.empty();
-    QString keterangan = QString("Kelas %1 · %2 dari %3 siswa telah dipilih").arg(keQt(kelas)).arg(total - belumDiisi).arg(total);
-    if (adaPerubahan) keterangan += " (belum disimpan)";
-
-    QHBoxLayout* atas = new QHBoxLayout;
-    atas->setSpacing(12);
-    atas->addLayout(header("Absensi Harian · " + tanggalIndonesia(tanggal), keterangan), 1);
-    atas->addWidget(tombol("Tandai semua hadir", [this, daftar] {
-        for (const Siswa& siswa : daftar) tmpAbsen[siswa.idSiswa] = "Hadir";
-        muatUlang();
-    }, "hijau"));
-    if (adaPerubahan) {
-        atas->addWidget(tombol("Batal Perubahan", [this] {
-            tmpAbsen.clear();
-            tmpKet.clear();
-            muatUlang();
-        }, "lembut"));
-    }
-    QDateEdit* pilihTanggal = tglEdit(tanggalAbsensi);
-    connect(pilihTanggal, &QDateEdit::dateChanged, this, [this](const QDate& tanggalBaru) {
-        tanggalAbsensi = tanggalBaru;
-        tmpAbsen.clear();
-        tmpKet.clear();
-        muatUlang();
-    });
-    atas->addWidget(pilihTanggal);
-    isi->addLayout(atas);
-
+    std::map<string, string> tersimpan = statusTersimpanPada(tgl);
     const char* semuaStatus[] = {"Hadir", "Sakit", "Izin", "Alpa"};
-    for (const Siswa& siswa : daftar) {
-        string status = statusAktif(siswa.idSiswa, tersimpan);
-        string idSiswa = siswa.idSiswa;
-
-        QFrame* barisSiswa = new QFrame;
-        barisSiswa->setObjectName("baris");
-        QVBoxLayout* tataSiswa = new QVBoxLayout(barisSiswa);
-        tataSiswa->setContentsMargins(16, 12, 16, 12);
-        tataSiswa->setSpacing(8);
-
-        QHBoxLayout* tataAtas = new QHBoxLayout;
-        tataAtas->setSpacing(8);
-        tataAtas->addWidget(buatAvatar(keQt(siswa.namaSiswa), 36, "avatarUtama"));
-        QVBoxLayout* identitas = new QVBoxLayout;
-        identitas->setSpacing(4);
-        identitas->addWidget(buatLabel(keQt(siswa.namaSiswa), "tebal"));
-        identitas->addWidget(buatLabel(keQt(siswa.idSiswa + " · Wali: " + siswa.namaOrangTua), "redup"));
-        tataAtas->addLayout(identitas, 1);
-        if (status.empty()) tataAtas->addWidget(labelStatus("Belum diisi", "kuning"));
-
-        for (const char* pilihan : semuaStatus) {
-            QPushButton* tombolStatus = new QPushButton(pilihan);
-            tombolStatus->setCursor(Qt::PointingHandCursor);
-            tombolStatus->setMinimumHeight(32);
-            bool terpilih = (status == pilihan);
-            tombolStatus->setObjectName(terpilih ? QString("seg") + pilihan : QString("seg"));
-            string statusBaru = pilihan;
-            connect(tombolStatus, &QPushButton::clicked, this, [this, idSiswa, statusBaru] {
-                tmpAbsen[idSiswa] = statusBaru;
-                muatUlang();
-            });
-            tataAtas->addWidget(tombolStatus);
-        }
-        tataSiswa->addLayout(tataAtas);
-
-        if (!status.empty() && status != "Hadir") {
-            QLineEdit* inputKeterangan = new QLineEdit(keQt(keteranganAktif(idSiswa, tanggal)));
-            inputKeterangan->setPlaceholderText("Keterangan (tanpa koma), misal: Demam tinggi atau Acara keluarga");
-            connect(inputKeterangan, &QLineEdit::textChanged, this, [this, idSiswa](const QString& teks) {
-                tmpKet[idSiswa] = keStd(teks);
-            });
-            tataSiswa->addWidget(inputKeterangan);
-        }
-        isi->addWidget(barisSiswa);
+    int n[4] = {0, 0, 0, 0}, belum = 0, total = (int)daftar.size();
+    for (const Siswa& s : daftar) {
+        string st = statusAktif(s.idSiswa, tersimpan);
+        int k = 0;
+        while (k < 4 && st != semuaStatus[k]) k++;
+        if (k < 4) n[k]++; else belum++;
     }
-
-    QHBoxLayout* barisSimpan = new QHBoxLayout;
-    barisSimpan->addWidget(tombol("Simpan Absensi (" + tanggalIndonesia(tanggal) + ")", [this, tanggal] {
-        simpanAbsensi(tanggal);
-    }));
-    barisSimpan->addStretch();
-    isi->addLayout(barisSimpan);
-    layout->addWidget(kartu);
+    int persen = total > 0 ? n[0] * 100 / total : 0;
+    layout->addLayout(barisAngka({{"Hadir", QString("%1 siswa").arg(n[0]), warna.hijau},
+                                  {"Sakit", QString("%1 siswa").arg(n[1]), warna.utama},
+                                  {"Izin", QString("%1 siswa").arg(n[2]), warna.kuning},
+                                  {"Alpa", QString("%1 siswa").arg(n[3]), warna.merah},
+                                  {"Persentase Hadir", QString("%1%").arg(persen), "", persen}}));
+    bool ubah = !tmpAbsen.empty() || !tmpKet.empty();
+    QString ket = QString("Kelas %1 · %2 dari %3 siswa telah dipilih").arg(keQt(kelas)).arg(total - belum).arg(total);
+    if (ubah) ket += " (belum disimpan)";
+    QDateEdit* pilihTgl = tglEdit(tanggalAbsensi);
+    connect(pilihTgl, &QDateEdit::dateChanged, this, [this](const QDate& d) { tanggalAbsensi = d; tmpAbsen.clear(); tmpKet.clear(); muatUlang(); });
+    Isi aksi = {tombol("Tandai semua hadir", [this, daftar] {
+        for (const Siswa& s : daftar) tmpAbsen[s.idSiswa] = "Hadir";
+        muatUlang();
+    }, "hijau")};
+    if (ubah) aksi.push_back(tombol("Batal Perubahan", [this] { tmpAbsen.clear(); tmpKet.clear(); muatUlang(); }, "lembut"));
+    aksi.push_back(pilihTgl);
+    Isi v = {kepala("Absensi Harian · " + tanggalIndonesia(tgl), ket, aksi, 12)};
+    for (const Siswa& s : daftar) {
+        string st = statusAktif(s.idSiswa, tersimpan), id = s.idSiswa;
+        Isi atas = {avatar(keQt(s.namaSiswa), 36, "avatarUtama"),
+                    {vbox({lbl(keQt(s.namaSiswa), "tebal"), lbl(keQt(s.idSiswa + " · Wali: " + s.namaOrangTua), "redup")}, 4), 1}};
+        if (st.empty()) atas.push_back(lencana("Belum diisi", "kuning"));
+        for (const char* pilihan : semuaStatus) {
+            QPushButton* b = tombol(pilihan, [this, id, pilihan] { tmpAbsen[id] = pilihan; muatUlang(); },
+                                    QString("seg") + (st == pilihan ? pilihan : ""));
+            b->setMinimumHeight(32);
+            atas.push_back(b);
+        }
+        Isi baris = {hbox(atas, 8)};
+        if (!st.empty() && st != "Hadir") {
+            QLineEdit* inKet = input(keQt(keteranganAktif(id, tgl)), "Keterangan (tanpa koma), misal: Demam tinggi atau Acara keluarga");
+            connect(inKet, &QLineEdit::textChanged, this, [this, id](const QString& t) { tmpKet[id] = keStd(t); });
+            baris.push_back(inKet);
+        }
+        v.push_back(kotak("baris", vbox(baris, 8)));
+    }
+    v.push_back(hbox({tombol("Simpan Absensi (" + tanggalIndonesia(tgl) + ")", [this, tgl] { simpanAbsensi(tgl); }), nullptr}));
+    layout->addWidget(kartu(v));
 }
-
 void Jendela::halKehadiran() {
     tambahKartuKehadiran(idSiswa);
-
-    QVBoxLayout* isi;
-    QFrame* kartu = buatKartu(&isi);
-    isi->addWidget(buatLabel("Riwayat Kehadiran", "subjudul"));
-
     vector<vector<string>> riwayat;
-    for (const string& baris : bacaBerkas("absensi.csv")) {
-        vector<string> kolom = pecah(baris);
-        if (kolom[1] == idSiswa) riwayat.push_back(kolom);
+    for (const auto& k : semuaBaris("absensi.csv")) if (k[1] == idSiswa) riwayat.push_back(k);
+    std::sort(riwayat.begin(), riwayat.end(), lebihBaru);
+    vector<QStringList> data;
+    for (const auto& a : riwayat) {
+        string ket = cariBaris("ket.csv", {idSiswa, a[2]})[2];
+        if (ket.empty()) ket = (a[3] == "Hadir") ? "Masuk sesuai jadwal" : "Tanpa keterangan";
+        data.push_back({tanggalIndonesia(a[2]), keQt(a[3]), keQt(ket)});
     }
-    std::sort(riwayat.begin(), riwayat.end(), tanggalLebihBaru);
-
-    QTableWidget* tbl = this->tabel({"Tanggal", "Status", "Keterangan"}, (int)riwayat.size());
-    for (int baris = 0; baris < (int)riwayat.size(); baris++) {
-        const vector<string>& absen = riwayat[baris];
-        string keterangan = cariBaris("ket.csv", {idSiswa, absen[2]})[2];
-        if (keterangan.empty()) keterangan = (absen[3] == "Hadir") ? "Masuk sesuai jadwal" : "Tanpa keterangan";
-        tbl->setItem(baris, 0, new QTableWidgetItem(tanggalIndonesia(absen[2])));
-        tbl->setItem(baris, 1, new QTableWidgetItem(keQt(absen[3])));
-        tbl->setItem(baris, 2, new QTableWidgetItem(keQt(keterangan)));
-    }
-    isi->addWidget(tbl);
-    layout->addWidget(kartu);
+    layout->addWidget(kartu({lbl("Riwayat Kehadiran", "subjudul"), tabel({"Tanggal", "Status", "Keterangan"}, data)}));
 }
 
-// =====================================================
-// 4f. Halaman izin, tugas, pengumuman, ringkasan
-// =====================================================
+// Halaman izin, tugas, pengumuman, ringkasan
 void Jendela::halIzin() {
     if (guru) {
-        QVBoxLayout* isi;
-        QFrame* kartu = buatKartu(&isi);
-        isi->addWidget(buatLabel("Persetujuan Izin", "subjudul"));
-        isi->addWidget(buatLabel("Semua pengajuan wali murid kelas " + keQt(kelas) + ".", "redup"));
-        isi->addWidget(buatDaftarIzin(barisKelasIni("izin.csv")));
-        layout->addWidget(kartu);
+        layout->addWidget(kartu({lbl("Persetujuan Izin", "subjudul"),
+                                 lbl("Semua pengajuan wali murid kelas " + keQt(kelas) + ".", "redup"),
+                                 buatDaftarIzin(barisKelasIni("izin.csv"))}));
         return;
     }
-    QVBoxLayout* isiAtas;
-    QFrame* kartuAtas = buatKartu(&isiAtas);
-    QHBoxLayout* atas = new QHBoxLayout;
-    atas->addLayout(header("Ajukan Izin Tidak Masuk",
-        "Untuk " + keQt(ambilSiswa(idSiswa).namaSiswa) + ". Lampirkan bukti seperti surat dokter jika sakit."), 1);
-    atas->addWidget(tombol("Buat Pengajuan", [this] { dialogAjukanIzin(); }, "hijau"));
-    isiAtas->addLayout(atas);
-    layout->addWidget(kartuAtas);
-
-    QVBoxLayout* isiRiwayat;
-    QFrame* kartuRiwayat = buatKartu(&isiRiwayat);
-    isiRiwayat->addWidget(buatLabel("Riwayat Pengajuan", "subjudul"));
+    layout->addWidget(kartu({kepala("Ajukan Izin Tidak Masuk",
+        "Untuk " + keQt(ambilSiswa(idSiswa).namaSiswa) + ". Lampirkan bukti seperti surat dokter jika sakit.",
+        {tombol("Buat Pengajuan", [this] { dialogAjukanIzin(); }, "hijau")})}));
     vector<vector<string>> izinSaya;
-    for (const string& baris : bacaBerkas("izin.csv")) {
-        vector<string> kolom = pecah(baris);
-        if (kolom[1] == idSiswa) izinSaya.push_back(kolom);
-    }
-    isiRiwayat->addWidget(buatDaftarIzin(izinSaya));
-    layout->addWidget(kartuRiwayat);
+    for (const auto& k : semuaBaris("izin.csv")) if (k[1] == idSiswa) izinSaya.push_back(k);
+    layout->addWidget(kartu({lbl("Riwayat Pengajuan", "subjudul"), buatDaftarIzin(izinSaya)}));
 }
-
 void Jendela::halTugas() {
-    QVBoxLayout* isi;
-    QFrame* kartu = buatKartu(&isi);
-    QHBoxLayout* atas = new QHBoxLayout;
-    atas->addLayout(header("Daftar Tugas", "Urutan tenggat terdekat"), 1);
-    if (guru) atas->addWidget(tombol("Tambah Tugas", [this] { dialogTambahTugas(); }));
-    isi->addLayout(atas);
-
+    Isi v = {kepala("Daftar Tugas", "Urutan tenggat terdekat", guru ? Isi{tombol("Tambah Tugas", [this] { dialogTambahTugas(); })} : Isi{})};
     vector<Tugas> daftar = tugasDiKelas();
-    if (daftar.empty()) isi->addWidget(buatLabel("Belum ada tugas untuk kelas " + keQt(kelas) + ".", "redup"));
-    for (const Tugas& tugas : daftar) {
-        vector<QWidget*> sisiKanan = {labelStatus("Tenggat " + tanggalIndonesia(tugas.tenggatWaktu), "biru")};
-        if (guru) {
-            string idTugas = tugas.idTugas;
-            sisiKanan.push_back(tombol("Hapus", [this, idTugas] {
-                bool berhasil = gantiBaris("tugas.csv", {idTugas}, "") && gantiBaris("tugas_kelas.csv", {idTugas}, "");
-                cekSimpan(berhasil, "Tugas dihapus.");
-            }, "merah"));
-        }
-        isi->addWidget(barisInfo(keQt(tugas.mataPelajaran), keQt(tugas.deskripsi), sisiKanan));
+    if (daftar.empty()) v.push_back(lbl("Belum ada tugas untuk kelas " + keQt(kelas) + ".", "redup"));
+    for (const Tugas& t : daftar) {
+        Isi kanan = {lencana("Tenggat " + tanggalIndonesia(t.tenggatWaktu), "biru")};
+        string id = t.idTugas;
+        if (guru) kanan.push_back(tombol("Hapus", [this, id] {
+            cekSimpan(gantiBaris("tugas.csv", {id}, "") && gantiBaris("tugas_kelas.csv", {id}, ""), "Tugas dihapus.");
+        }, "merah"));
+        v.push_back(barisInfo(keQt(t.mataPelajaran), keQt(t.deskripsi), kanan));
     }
-    layout->addWidget(kartu);
+    layout->addWidget(kartu(v));
 }
-
 void Jendela::tambahStatusBaca(QVBoxLayout* isiKartu, const Pengumuman& p, const vector<Siswa>& daftarSiswa) {
     if (guru) {
-        int sudah = 0;
+        int sudah = 0, total = (int)daftarSiswa.size();
         QStringList belum;
-        for (const Siswa& siswa : daftarSiswa) {
-            if (sudahMembaca(p.idPengumuman, siswa.idSiswa)) sudah++;
-            else belum << keQt(siswa.namaSiswa);
+        for (const Siswa& s : daftarSiswa) {
+            if (sudahMembaca(p.idPengumuman, s.idSiswa)) sudah++;
+            else belum << keQt(s.namaSiswa);
         }
-        int total = (int)daftarSiswa.size();
-        QProgressBar* batang = new QProgressBar;
-        batang->setRange(0, 100);
-        batang->setValue(total > 0 ? sudah * 100 / total : 0);
-        batang->setTextVisible(false);
-        QLabel* labelBelum = buatLabel("Belum membaca: " + (belum.isEmpty() ? QString("tidak ada") : belum.join(", ")), "redup");
-        labelBelum->setWordWrap(true);
-        isiKartu->addWidget(buatLabel(QString("%1 dari %2 wali murid sudah membaca").arg(sudah).arg(total), "redup"));
-        isiKartu->addWidget(batang);
-        isiKartu->addWidget(labelBelum);
-        return;
-    }
-    if (sudahMembaca(p.idPengumuman, idSiswa)) {
-        isiKartu->addWidget(labelStatus("Sudah dikonfirmasi dibaca", "hijau"));
-        return;
-    }
-    string idPengumuman = p.idPengumuman;
-    QPushButton* btn = this->tombol("Konfirmasi Sudah Dibaca", [this, idPengumuman] {
-        cekSimpan(konfirmasiBaca(idPengumuman, idSiswa), "Terima kasih, konfirmasi baca tercatat.");
-    }, "hijau");
-    btn->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-    isiKartu->addWidget(btn);
-}
-
-void Jendela::halPengumuman() {
-    QVBoxLayout* isi;
-    QFrame* kartu = buatKartu(&isi);
-    QHBoxLayout* atas = new QHBoxLayout;
-    atas->addLayout(header("Pengumuman Kelas " + keQt(kelas), "Prioritas penting di atas"), 1);
-    if (guru) atas->addWidget(tombol("Buat Pengumuman", [this] { dialogBuatPengumuman(); }));
-    isi->addLayout(atas);
-
-    vector<Siswa> daftarSiswa = siswaDiKelas();
-    vector<Pengumuman> daftar = pengumumanDiKelas();
-    if (daftar.empty()) isi->addWidget(buatLabel("Belum ada pengumuman.", "redup"));
-
-    for (const Pengumuman& p : daftar) {
-        QFrame* baris = new QFrame;
-        baris->setObjectName("baris");
-        QVBoxLayout* isiBaris = new QVBoxLayout(baris);
-        isiBaris->setContentsMargins(16, 12, 16, 12);
-        isiBaris->setSpacing(8);
-
-        QHBoxLayout* kepala = new QHBoxLayout;
-        kepala->addWidget(buatLabel(keQt(p.judul), "tebal"), 1);
-        kepala->addWidget(labelStatus(keQt(p.prioritas), warnaStatus(p.prioritas)));
-        if (guru) {
-            string idPengumuman = p.idPengumuman;
-            kepala->addWidget(tombol("Hapus", [this, idPengumuman] {
-                bool berhasil = gantiBaris("pengumuman.csv", {idPengumuman}, "") && gantiBaris("info_kelas.csv", {idPengumuman}, "");
-                cekSimpan(berhasil, "Pengumuman dihapus.");
-            }, "merah"));
-        }
-        isiBaris->addLayout(kepala);
-        QLabel* isiTeks = new QLabel(keQt(p.isiPengumuman));
-        isiTeks->setWordWrap(true);
-        isiBaris->addWidget(isiTeks);
-        isiBaris->addWidget(buatLabel(tanggalIndonesia(p.tanggal), "redup"));
-        tambahStatusBaca(isiBaris, p, daftarSiswa);
-        isi->addWidget(baris);
-    }
-    layout->addWidget(kartu);
-}
-
-void Jendela::halRingkasan() {
-    QVBoxLayout* isiPilih;
-    QFrame* kartuPilih = buatKartu(&isiPilih);
-    QComboBox* pilihSiswa = new QComboBox;
-    for (const Siswa& siswa : siswaDiKelas()) {
-        pilihSiswa->addItem(keQt(siswa.namaSiswa + " (" + siswa.idSiswa + ")"), keQt(siswa.idSiswa));
-    }
-    int urutan = pilihSiswa->findData(keQt(idSiswa));
-    if (urutan >= 0) pilihSiswa->setCurrentIndex(urutan);
-    else if (pilihSiswa->count() > 0) idSiswa = keStd(pilihSiswa->currentData().toString());
-    connect(pilihSiswa, QOverload<int>::of(&QComboBox::activated), this, [this, pilihSiswa](int) {
-        idSiswa = keStd(pilihSiswa->currentData().toString());
-        muatUlang();
-    });
-    isiPilih->addWidget(buatLabel("Pilih siswa untuk melihat ringkasan lengkap:", "redup"));
-    isiPilih->addWidget(pilihSiswa);
-    layout->addWidget(kartuPilih);
-
-    if (!idSiswa.empty()) tampilkanRingkasanSiswa(idSiswa);
-
-    QVBoxLayout* isiRekap;
-    QFrame* kartuRekap = buatKartu(&isiRekap);
-    QHBoxLayout* atas = new QHBoxLayout;
-    atas->addLayout(header("Rekap Ketidakhadiran Kelas " + keQt(kelas), "Daftar ketidakhadiran kelas"), 1);
-    QComboBox* pilihFilter = new QComboBox;
-    pilihFilter->addItems({"Semua", "Sakit", "Izin", "Alpa"});
-    pilihFilter->setCurrentText(keQt(filterRekap));
-    connect(pilihFilter, &QComboBox::currentTextChanged, this, [this](const QString& teks) {
-        filterRekap = keStd(teks);
-        muatUlang();
-    });
-    atas->addWidget(pilihFilter);
-    isiRekap->addLayout(atas);
-
-    vector<vector<string>> rekap;
-    for (const vector<string>& absen : barisKelasIni("absensi.csv")) {
-        if (absen[3] != "Hadir" && (filterRekap == "Semua" || absen[3] == filterRekap)) rekap.push_back(absen);
-    }
-    std::sort(rekap.begin(), rekap.end(), tanggalLebihBaru);
-
-    QTableWidget* tbl = this->tabel({"Tanggal", "Siswa", "Status", "Alasan / Keterangan"}, (int)rekap.size());
-    for (int baris = 0; baris < (int)rekap.size(); baris++) {
-        const vector<string>& absen = rekap[baris];
-        string keterangan = cariBaris("ket.csv", {absen[1], absen[2]})[2];
-        if (keterangan.empty()) keterangan = "Tanpa keterangan";
-        tbl->setItem(baris, 0, new QTableWidgetItem(tanggalIndonesia(absen[2])));
-        tbl->setItem(baris, 1, new QTableWidgetItem(keQt(ambilSiswa(absen[1]).namaSiswa)));
-        tbl->setItem(baris, 2, new QTableWidgetItem(keQt(absen[3])));
-        tbl->setItem(baris, 3, new QTableWidgetItem(keQt(keterangan)));
-    }
-    isiRekap->addWidget(tbl);
-    layout->addWidget(kartuRekap);
-}
-
-// =====================================================
-// 4g. Halaman pesan dan profil
-// =====================================================
-QFrame* Jendela::buatDaftarKontak() {
-    QVBoxLayout* isi;
-    QFrame* kartu = buatKartu(&isi);
-    kartu->setFixedWidth(304);
-    kartu->setFixedHeight(600);
-    isi->setSpacing(12);
-    isi->addWidget(buatLabel("Percakapan Wali Murid", "subjudul"));
-    isi->addWidget(buatLabel("Pilih wali murid untuk memulai obrolan", "redup"));
-
-    QLineEdit* inputCari = new QLineEdit(kataCari);
-    inputCari->setPlaceholderText("Cari wali murid atau siswa");
-    connect(inputCari, &QLineEdit::textChanged, this, [this](const QString& teks) {
-        kataCari = teks;
-        muatUlang();
-    });
-    isi->addWidget(inputCari);
-
-    std::map<string, string> pesanTerakhir;
-    for (const string& baris : bacaBerkas("pesan.csv")) {
-        vector<string> kolom = pecah(baris);
-        pesanTerakhir[kolom[0]] = kolom[3];
-    }
-
-    for (const Siswa& siswa : siswaDiKelas()) {
-        QString semuaNama = keQt(siswa.namaOrangTua + " " + siswa.namaSiswa + " " + siswa.idSiswa);
-        if (!kataCari.isEmpty() && !semuaNama.contains(kataCari, Qt::CaseInsensitive)) continue;
-
-        QString pratinjau = "Wali dari " + keQt(siswa.namaSiswa) + " (" + keQt(siswa.idSiswa) + ")";
-        if (pesanTerakhir.count(siswa.idSiswa)) pratinjau = keQt(pesanTerakhir[siswa.idSiswa]);
-        if (pratinjau.length() > 34) pratinjau = pratinjau.left(34) + "...";
-
-        QPushButton* tombolKontak = new QPushButton(keQt(siswa.namaOrangTua) + "\n" + pratinjau);
-        tombolKontak->setObjectName(siswa.idSiswa == idSiswa ? "kontakAktif" : "kontak");
-        tombolKontak->setCursor(Qt::PointingHandCursor);
-        tombolKontak->setMinimumHeight(56);
-        string id = siswa.idSiswa;
-        connect(tombolKontak, &QPushButton::clicked, this, [this, id] {
-            this->idSiswa = id;
-            muatUlang();
-        });
-        isi->addWidget(tombolKontak);
-    }
-    isi->addStretch();
-    return kartu;
-}
-
-QHBoxLayout* Jendela::buatGelembung(const vector<string>& pesan) {
-    bool dariGuru = (pesan[1] == "G");
-    bool dariSaya = (dariGuru == guru);
-
-    QFrame* gelembung = new QFrame;
-    gelembung->setMaximumWidth(460);
-    gelembung->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
-    gelembung->setAttribute(Qt::WA_StyledBackground, true);
-
-    QString bgStyle, textColor, metaColor;
-    if (!dariSaya) {
-        gelembung->setObjectName("gelembungLawan");
-        bgStyle = QString("background: %1; border: 1px solid %2; border-radius: 12px; border-bottom-left-radius: 4px;").arg(warna.kartu, warna.garis);
-        textColor = warna.teks;
-        metaColor = warna.redup;
-    } else if (guru) {
-        gelembung->setObjectName("gelembungUtama");
-        bgStyle = QString("background: %1; border: none; border-radius: 12px; border-bottom-right-radius: 4px;").arg(warna.utama);
-        textColor = warna.teksBtn;
-        metaColor = gelap ? "rgba(17,17,19,0.72)" : "rgba(255,255,255,0.82)";
+        isiKartu->addWidget(lbl(QString("%1 dari %2 wali murid sudah membaca").arg(sudah).arg(total), "redup"));
+        isiKartu->addWidget(batang(total > 0 ? sudah * 100 / total : 0));
+        isiKartu->addWidget(lbl("Belum membaca: " + (belum.isEmpty() ? QString("tidak ada") : belum.join(", ")), "redup", true));
+    } else if (sudahMembaca(p.idPengumuman, idSiswa)) {
+        isiKartu->addWidget(lencana("Sudah dikonfirmasi dibaca", "hijau"));
     } else {
-        gelembung->setObjectName("gelembungHijau");
-        bgStyle = QString("background: %1; border: none; border-radius: 12px; border-bottom-right-radius: 4px;").arg(warna.hijau);
-        textColor = "#FFFFFF";
-        metaColor = "rgba(255,255,255,0.82)";
+        string id = p.idPengumuman;
+        QPushButton* b = tombol("Konfirmasi Sudah Dibaca", [this, id] {
+            cekSimpan(konfirmasiBaca(id, idSiswa), "Terima kasih, konfirmasi baca tercatat.");
+        }, "hijau");
+        b->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        isiKartu->addWidget(b);
     }
-    gelembung->setStyleSheet(QString("QFrame#%1 { %2 }").arg(gelembung->objectName(), bgStyle));
-
-    QVBoxLayout* isi = new QVBoxLayout(gelembung);
-    isi->setContentsMargins(16, 12, 16, 12);
-    isi->setSpacing(4);
-    QLabel* teks = buatLabel(keQt(pesan[3]), "");
-    teks->setWordWrap(true);
-    teks->setStyleSheet(QString("color: %1; background: transparent; border: none;").arg(textColor));
-    QString pengirim = dariSaya ? "Anda" : (guru ? "Wali Murid" : "Wali Kelas");
-    QLabel* meta = buatLabel(pengirim + " · " + keQt(pesan[2]), "");
-    meta->setStyleSheet(QString("color: %1; font-size: 11px; background: transparent; border: none;").arg(metaColor));
-    meta->setAlignment(dariSaya ? Qt::AlignRight : Qt::AlignLeft);
-    isi->addWidget(teks);
-    isi->addWidget(meta);
-
-    QHBoxLayout* baris = new QHBoxLayout;
-    if (dariSaya) baris->addStretch();
-    baris->addWidget(gelembung);
-    if (!dariSaya) baris->addStretch();
-    return baris;
+}
+void Jendela::halPengumuman() {
+    Isi v = {kepala("Pengumuman Kelas " + keQt(kelas), "Prioritas penting di atas",
+                    guru ? Isi{tombol("Buat Pengumuman", [this] { dialogBuatPengumuman(); })} : Isi{})};
+    vector<Siswa> siswa = siswaDiKelas();
+    vector<Pengumuman> daftar = pengumumanDiKelas();
+    if (daftar.empty()) v.push_back(lbl("Belum ada pengumuman.", "redup"));
+    for (const Pengumuman& p : daftar) {
+        Isi kepalaBaris = {{lbl(keQt(p.judul), "tebal"), 1}, lencana(keQt(p.prioritas), jenisStatus(p.prioritas))};
+        string id = p.idPengumuman;
+        if (guru) kepalaBaris.push_back(tombol("Hapus", [this, id] {
+            cekSimpan(gantiBaris("pengumuman.csv", {id}, "") && gantiBaris("info_kelas.csv", {id}, ""), "Pengumuman dihapus.");
+        }, "merah"));
+        QVBoxLayout* isiBaris = vbox({hbox(kepalaBaris), lbl(keQt(p.isiPengumuman), "", true), lbl(tanggalIndonesia(p.tanggal), "redup")}, 8);
+        tambahStatusBaca(isiBaris, p, siswa);
+        v.push_back(kotak("baris", isiBaris));
+    }
+    layout->addWidget(kartu(v));
+}
+void Jendela::halRingkasan() {
+    QComboBox* pilih = new QComboBox;
+    for (const Siswa& s : siswaDiKelas()) pilih->addItem(keQt(s.namaSiswa + " (" + s.idSiswa + ")"), keQt(s.idSiswa));
+    int urutan = pilih->findData(keQt(idSiswa));
+    if (urutan >= 0) pilih->setCurrentIndex(urutan);
+    else if (pilih->count() > 0) idSiswa = keStd(pilih->currentData().toString());
+    connect(pilih, QOverload<int>::of(&QComboBox::activated), this, [this, pilih](int) {
+        idSiswa = keStd(pilih->currentData().toString());
+        muatUlang();
+    });
+    layout->addWidget(kartu({lbl("Pilih siswa untuk melihat ringkasan lengkap:", "redup"), pilih}));
+    if (!idSiswa.empty()) ringkasanSiswa(idSiswa);
+    QComboBox* filter = new QComboBox;
+    filter->addItems({"Semua", "Sakit", "Izin", "Alpa"}); filter->setCurrentText(keQt(filterRekap));
+    connect(filter, &QComboBox::currentTextChanged, this, [this](const QString& t) { filterRekap = keStd(t); muatUlang(); });
+    vector<vector<string>> rekap;
+    for (const auto& a : barisKelasIni("absensi.csv"))
+        if (a[3] != "Hadir" && (filterRekap == "Semua" || a[3] == filterRekap)) rekap.push_back(a);
+    std::sort(rekap.begin(), rekap.end(), lebihBaru);
+    vector<QStringList> data;
+    for (const auto& a : rekap) {
+        string ket = cariBaris("ket.csv", {a[1], a[2]})[2];
+        data.push_back({tanggalIndonesia(a[2]), keQt(ambilSiswa(a[1]).namaSiswa), keQt(a[3]), keQt(ket.empty() ? "Tanpa keterangan" : ket)});
+    }
+    layout->addWidget(kartu({kepala("Rekap Ketidakhadiran Kelas " + keQt(kelas), "Daftar ketidakhadiran kelas", {filter}),
+                             tabel({"Tanggal", "Siswa", "Status", "Alasan / Keterangan"}, data)}));
 }
 
+// Halaman pesan
+QFrame* Jendela::buatDaftarKontak() {
+    QLineEdit* cari = input(kataCari, "Cari wali murid atau siswa");
+    connect(cari, &QLineEdit::textChanged, this, [this](const QString& t) { kataCari = t; muatUlang(); });
+    std::map<string, string> terakhir;
+    for (const auto& k : semuaBaris("pesan.csv")) terakhir[k[0]] = k[3];
+    Isi v = {lbl("Percakapan Wali Murid", "subjudul"), lbl("Pilih wali murid untuk memulai obrolan", "redup"), cari};
+    for (const Siswa& s : siswaDiKelas()) {
+        if (!kataCari.isEmpty() && !keQt(s.namaOrangTua + " " + s.namaSiswa + " " + s.idSiswa).contains(kataCari, Qt::CaseInsensitive)) continue;
+        QString pratinjau = terakhir.count(s.idSiswa) ? keQt(terakhir[s.idSiswa]) : "Wali dari " + keQt(s.namaSiswa) + " (" + keQt(s.idSiswa) + ")";
+        if (pratinjau.length() > 34) pratinjau = pratinjau.left(34) + "...";
+        string id = s.idSiswa;
+        QPushButton* b = tombol(keQt(s.namaOrangTua) + "\n" + pratinjau, [this, id] { idSiswa = id; muatUlang(); },
+                                s.idSiswa == idSiswa ? "kontakAktif" : "kontak");
+        b->setMinimumHeight(56);
+        v.push_back(b);
+    }
+    v.push_back(nullptr);
+    QFrame* k = kartu(v);
+    k->setFixedSize(304, 600);
+    return k;
+}
+QHBoxLayout* Jendela::buatGelembung(const vector<string>& pesan) {
+    bool saya = (pesan[1] == "G") == guru;
+    QString nama = !saya ? "gelembungLawan" : guru ? "gelembungUtama" : "gelembungHijau", gaya, warnaTeks, warnaMeta;
+    if (!saya) {
+        gaya = QString("background: %1; border: 1px solid %2; border-radius: 12px; border-bottom-left-radius: 4px;").arg(warna.kartu, warna.garis);
+        warnaTeks = warna.teks;
+        warnaMeta = warna.redup;
+    } else {
+        gaya = QString("background: %1; border: none; border-radius: 12px; border-bottom-right-radius: 4px;").arg(guru ? warna.utama : warna.hijau);
+        warnaTeks = guru ? warna.teksBtn : QString("#FFFFFF");
+        warnaMeta = (guru && gelap) ? "rgba(17,17,19,0.72)" : "rgba(255,255,255,0.82)";
+    }
+    QLabel* teks = lbl(keQt(pesan[3]), "", true);
+    teks->setStyleSheet(QString("color: %1; background: transparent; border: none;").arg(warnaTeks));
+    QLabel* meta = lbl(QString(saya ? "Anda" : guru ? "Wali Murid" : "Wali Kelas") + " · " + keQt(pesan[2]));
+    meta->setStyleSheet(QString("color: %1; font-size: 11px; background: transparent; border: none;").arg(warnaMeta));
+    meta->setAlignment(saya ? Qt::AlignRight : Qt::AlignLeft);
+    QFrame* g = kotak(nama.toUtf8().constData(), vbox({teks, meta}, 4));
+    g->setMaximumWidth(460); g->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
+    g->setAttribute(Qt::WA_StyledBackground, true); g->setStyleSheet(QString("QFrame#%1 { %2 }").arg(nama, gaya));
+    return saya ? hbox({nullptr, g}) : hbox({g, nullptr});
+}
 void Jendela::kirimPesan(QLineEdit* inputPesan) {
-    string isi = keStd(inputPesan->text());
-    if (!teksValid(isi) || idSiswa.empty()) {
-        cekSimpan(false);
-        return;
-    }
-    string pengirim = guru ? "G" : "O";
-    string jam = keStd(QTime::currentTime().toString("HH:mm"));
-    vector<string> semuaPesan = bacaBerkas("pesan.csv");
-    semuaPesan.push_back(idSiswa + "," + pengirim + "," + jam + "," + isi);
-    cekSimpan(simpanBerkas("pesan.csv", semuaPesan), "Pesan terkirim.");
+    string isiPesan = keStd(inputPesan->text());
+    if (!teksValid(isiPesan) || idSiswa.empty()) return cekSimpan(false);
+    vector<string> semua = bacaBerkas("pesan.csv");
+    semua.push_back(idSiswa + "," + (guru ? "G" : "O") + "," + keStd(QTime::currentTime().toString("HH:mm")) + "," + isiPesan);
+    cekSimpan(simpanBerkas("pesan.csv", semua), "Pesan terkirim.");
 }
-
 QFrame* Jendela::buatRuangObrolan() {
-    QVBoxLayout* isi;
-    QFrame* kartu = buatKartu(&isi);
-    kartu->setFixedHeight(600);
-    Siswa siswa = ambilSiswa(idSiswa);
-    QString namaLawan = guru ? keQt(siswa.namaOrangTua) : "Wali Kelas " + keQt(kelas);
-    QString keteranganLawan = guru
-        ? keQt("Wali dari " + siswa.namaSiswa + " (" + siswa.idSiswa + ") · Telp: " + siswa.noTelepon)
-        : "Komunikasi langsung dengan Wali Kelas " + keQt(kelas);
-
-    QHBoxLayout* kepala = new QHBoxLayout;
-    kepala->setSpacing(12);
-    kepala->addWidget(buatAvatar(namaLawan, 42, guru ? "avatarHijau" : "avatarUtama"));
-    kepala->addLayout(header(namaLawan, keteranganLawan), 1);
-    kepala->addWidget(labelStatus("Aktif", "hijau"));
-    isi->addLayout(kepala);
-
-    QFrame* areaObrolan = new QFrame;
-    areaObrolan->setObjectName("areaObrolan");
-    QVBoxLayout* tataArea = new QVBoxLayout(areaObrolan);
-    tataArea->setContentsMargins(0, 0, 0, 0);
-    QScrollArea* gulir = new QScrollArea;
-    gulir->setWidgetResizable(true);
-    gulir->setFixedHeight(420);
-    QWidget* isiGulir = new QWidget;
-    isiGulir->setStyleSheet("background: transparent;");
-    QVBoxLayout* tataPesan = new QVBoxLayout(isiGulir);
+    Siswa s = ambilSiswa(idSiswa);
+    QString namaLawan = guru ? keQt(s.namaOrangTua) : "Wali Kelas " + keQt(kelas);
+    QString ketLawan = guru ? keQt("Wali dari " + s.namaSiswa + " (" + s.idSiswa + ") · Telp: " + s.noTelepon)
+                            : "Komunikasi langsung dengan Wali Kelas " + keQt(kelas);
+    QVBoxLayout* tataPesan = vbox({}, 12);
     tataPesan->setContentsMargins(16, 16, 16, 16);
-    tataPesan->setSpacing(12);
-
-    int jumlahPesan = 0;
-    for (const string& baris : bacaBerkas("pesan.csv")) {
-        vector<string> pesan = pecah(baris);
+    int jumlah = 0;
+    for (const auto& pesan : semuaBaris("pesan.csv")) {
         if (pesan[0] != idSiswa) continue;
         tataPesan->addLayout(buatGelembung(pesan));
-        jumlahPesan++;
+        jumlah++;
     }
-    if (jumlahPesan == 0) {
-        QLabel* kosong = buatLabel("Belum ada riwayat percakapan.\nKirim pesan pertama di bawah ini.", "redup");
+    if (jumlah == 0) {
+        QLabel* kosong = lbl("Belum ada riwayat percakapan.\nKirim pesan pertama di bawah ini.", "redup");
         kosong->setAlignment(Qt::AlignCenter);
         tataPesan->addWidget(kosong);
     }
     tataPesan->addStretch();
-    gulir->setWidget(isiGulir);
-    QTimer::singleShot(10, gulir, [gulir] {
-        gulir->verticalScrollBar()->setValue(gulir->verticalScrollBar()->maximum());
-    });
-    tataArea->addWidget(gulir);
-    isi->addWidget(areaObrolan, 1);
-
-    QLineEdit* inputPesan = new QLineEdit;
-    inputPesan->setPlaceholderText("Tulis pesan");
-    QStringList balasanCepat = guru
-        ? QStringList{"Terima kasih atas informasinya.", "Baik akan segera kami tindak lanjuti.", "Mohon hadir tepat waktu besok."}
-        : QStringList{"Terima kasih infonya Bu/Pak.", "Mohon izin ananda berhalangan hadir.", "Baik segera kami sampaikan ke ananda."};
-    QHBoxLayout* barisCepat = new QHBoxLayout;
-    barisCepat->setSpacing(8);
-    barisCepat->addWidget(buatLabel("Cepat:", "redup"));
-    for (const QString& kalimat : balasanCepat) {
-        QPushButton* tombolCepat = new QPushButton(kalimat);
-        tombolCepat->setObjectName("seg");
-        tombolCepat->setCursor(Qt::PointingHandCursor);
-        connect(tombolCepat, &QPushButton::clicked, this, [inputPesan, kalimat] {
-            inputPesan->setText(kalimat);
-            inputPesan->setFocus();
-        });
-        barisCepat->addWidget(tombolCepat);
-    }
-    barisCepat->addStretch();
-    isi->addLayout(barisCepat);
-
-    QHBoxLayout* barisKirim = new QHBoxLayout;
-    barisKirim->setSpacing(12);
-    connect(inputPesan, &QLineEdit::returnPressed, this, [this, inputPesan] { kirimPesan(inputPesan); });
-    barisKirim->addWidget(inputPesan, 1);
-    barisKirim->addWidget(tombol("Kirim Pesan", [this, inputPesan] { kirimPesan(inputPesan); }, guru ? "" : "hijau"));
-    isi->addLayout(barisKirim);
-    return kartu;
+    QWidget* isiGulir = new QWidget;
+    isiGulir->setStyleSheet("background: transparent;"); isiGulir->setLayout(tataPesan);
+    QScrollArea* gulir = new QScrollArea;
+    gulir->setWidgetResizable(true); gulir->setFixedHeight(420); gulir->setWidget(isiGulir);
+    QTimer::singleShot(10, gulir, [gulir] { gulir->verticalScrollBar()->setValue(gulir->verticalScrollBar()->maximum()); });
+    QLineEdit* inPesan = input("", "Tulis pesan");
+    connect(inPesan, &QLineEdit::returnPressed, this, [this, inPesan] { kirimPesan(inPesan); });
+    Isi cepat = {lbl("Cepat:", "redup")};
+    for (const QString& kalimat : guru
+             ? QStringList{"Terima kasih atas informasinya.", "Baik akan segera kami tindak lanjuti.", "Mohon hadir tepat waktu besok."}
+             : QStringList{"Terima kasih infonya Bu/Pak.", "Mohon izin ananda berhalangan hadir.", "Baik segera kami sampaikan ke ananda."})
+        cepat.push_back(tombol(kalimat, [inPesan, kalimat] { inPesan->setText(kalimat); inPesan->setFocus(); }, "seg"));
+    cepat.push_back(nullptr);
+    QFrame* k = kartu({hbox({avatar(namaLawan, 42, guru ? "avatarHijau" : "avatarUtama"), {header(namaLawan, ketLawan), 1}, lencana("Aktif", "hijau")}, 12),
+                       {kotak("areaObrolan", vbox({gulir}), 0, 0), 1}, hbox(cepat, 8),
+                       hbox({{inPesan, 1}, tombol("Kirim Pesan", [this, inPesan] { kirimPesan(inPesan); }, guru ? "" : "hijau")}, 12)});
+    k->setFixedHeight(600);
+    return k;
 }
-
 void Jendela::halPesan() {
-    QHBoxLayout* susunan = new QHBoxLayout;
-    susunan->setSpacing(16);
-    if (guru) susunan->addWidget(buatDaftarKontak());
-    susunan->addWidget(buatRuangObrolan(), 1);
-    layout->addLayout(susunan);
+    Isi v;
+    if (guru) v.push_back(buatDaftarKontak());
+    v.push_back({buatRuangObrolan(), 1});
+    layout->addLayout(hbox(v, 16));
 }
 
-QFrame* Jendela::buatBarisProfil(const QString& label, const QString& nilai) {
-    QFrame* baris = new QFrame;
-    baris->setObjectName("baris");
-    QHBoxLayout* tata = new QHBoxLayout(baris);
-    tata->setContentsMargins(16, 12, 16, 12);
-    QLabel* labelKiri = buatLabel(label, "redup");
-    labelKiri->setFixedWidth(170);
-    tata->addWidget(labelKiri);
-    tata->addWidget(buatLabel(nilai, "tebal"), 1);
-    return baris;
-}
-
+// Halaman profil
 void Jendela::profilAkun(QVBoxLayout* isi) {
-    QHBoxLayout* atas = new QHBoxLayout;
-    atas->addLayout(header("Informasi Akun", "Identitas akun aktif"), 1);
+    isi->addLayout(kepala("Informasi Akun", "Identitas akun aktif",
+                          editProfil ? Isi{} : Isi{tombol("Ubah Profil", [this] { editProfil = true; muatUlang(); }, "lembut")}));
+    Siswa s = ambilSiswa(idSiswa);
     if (!editProfil) {
-        atas->addWidget(tombol("Ubah Profil", [this] { editProfil = true; muatUlang(); }, "lembut"));
+        vector<std::pair<QString, QString>> baris = guru
+            ? vector<std::pair<QString, QString>>{{"Nama Lengkap", keQt(nama)}, {"Username Login", keQt(user)}, {"Peran", "Wali Kelas"},
+                {"Kelas Binaan", "Kelas " + keQt(kelas)}, {"Total Siswa Binaan", QString("%1 siswa").arg(siswaDiKelas().size())}}
+            : vector<std::pair<QString, QString>>{{"Nama Wali Murid", keQt(s.namaOrangTua)}, {"No. Telepon / WA", keQt(s.noTelepon)},
+                {"Nama Peserta Didik", keQt(s.namaSiswa)}, {"ID Siswa", keQt(s.idSiswa)}, {"Kelas", "Kelas " + keQt(s.kelas)}};
+        for (const auto& b : baris) isi->addWidget(barisProfil(b.first, b.second));
+        return;
     }
-    isi->addLayout(atas);
-
-    QPushButton* tombolBatal = tombol("Batal", [this] { editProfil = false; muatUlang(); }, "lembut");
-    QHBoxLayout* barisTombol = new QHBoxLayout;
-
-    if (guru && !editProfil) {
-        isi->addWidget(buatBarisProfil("Nama Lengkap", keQt(nama)));
-        isi->addWidget(buatBarisProfil("Username Login", keQt(user)));
-        isi->addWidget(buatBarisProfil("Peran", "Wali Kelas"));
-        isi->addWidget(buatBarisProfil("Kelas Binaan", "Kelas " + keQt(kelas)));
-        isi->addWidget(buatBarisProfil("Total Siswa Binaan", QString("%1 siswa").arg(siswaDiKelas().size())));
-    } else if (guru) {
-        QLineEdit* inputNama = new QLineEdit(keQt(nama));
-        isi->addWidget(buatLabel("Nama Tampilan Wali Kelas", "tebal"));
-        isi->addWidget(inputNama);
-        barisTombol->addWidget(tombol("Simpan Perubahan", [this, inputNama] {
-            if (!teksValid(keStd(inputNama->text()))) { cekSimpan(false); return; }
-            nama = keStd(inputNama->text());
-            editProfil = false;
+    Isi aksi;
+    auto isian = [isi](const char* label, QLineEdit* e) { isi->addWidget(lbl(label, "tebal")); isi->addWidget(e); };
+    if (guru) {
+        QLineEdit* inNama = input(keQt(nama));
+        isian("Nama Tampilan Wali Kelas", inNama);
+        aksi.push_back(tombol("Simpan Perubahan", [this, inNama] {
+            if (!teksValid(keStd(inNama->text()))) return cekSimpan(false);
+            nama = keStd(inNama->text()); editProfil = false;
             cekSimpan(true, "Nama profil wali kelas diperbarui.");
         }));
-    } else if (!editProfil) {
-        Siswa siswa = ambilSiswa(idSiswa);
-        isi->addWidget(buatBarisProfil("Nama Wali Murid", keQt(siswa.namaOrangTua)));
-        isi->addWidget(buatBarisProfil("No. Telepon / WA", keQt(siswa.noTelepon)));
-        isi->addWidget(buatBarisProfil("Nama Peserta Didik", keQt(siswa.namaSiswa)));
-        isi->addWidget(buatBarisProfil("ID Siswa", keQt(siswa.idSiswa)));
-        isi->addWidget(buatBarisProfil("Kelas", "Kelas " + keQt(siswa.kelas)));
     } else {
-        Siswa siswa = ambilSiswa(idSiswa);
-        QLineEdit* inputOrtu = new QLineEdit(keQt(siswa.namaOrangTua));
-        QLineEdit* inputTelepon = new QLineEdit(keQt(siswa.noTelepon));
-        isi->addWidget(buatLabel("Nama Wali Murid", "tebal"));
-        isi->addWidget(inputOrtu);
-        isi->addWidget(buatLabel("No. Telepon / WhatsApp", "tebal"));
-        isi->addWidget(inputTelepon);
-        barisTombol->addWidget(tombol("Simpan Perubahan", [this, siswa, inputOrtu, inputTelepon] {
-            Siswa baru = siswa;
-            baru.namaOrangTua = keStd(inputOrtu->text());
-            baru.noTelepon = keStd(inputTelepon->text());
-            bool berhasil = ubahSiswa(siswa.idSiswa, baru);
-            if (berhasil) {
-                nama = baru.namaOrangTua;
-                editProfil = false;
-            }
-            cekSimpan(berhasil, "Data kontak wali murid berhasil diperbarui.");
+        QLineEdit* inOrtu = input(keQt(s.namaOrangTua)); QLineEdit* inTelp = input(keQt(s.noTelepon));
+        isian("Nama Wali Murid", inOrtu); isian("No. Telepon / WhatsApp", inTelp);
+        aksi.push_back(tombol("Simpan Perubahan", [this, s, inOrtu, inTelp] {
+            Siswa baru = s;
+            baru.namaOrangTua = keStd(inOrtu->text()); baru.noTelepon = keStd(inTelp->text());
+            bool ok = ubahSiswa(s.idSiswa, baru);
+            if (ok) { nama = baru.namaOrangTua; editProfil = false; }
+            cekSimpan(ok, "Data kontak wali murid berhasil diperbarui.");
         }, "hijau"));
     }
-    if (editProfil) {
-        barisTombol->addWidget(tombolBatal);
-        barisTombol->addStretch();
-        isi->addLayout(barisTombol);
-    } else {
-        tombolBatal->deleteLater();
-    }
+    aksi.push_back(tombol("Batal", [this] { editProfil = false; muatUlang(); }, "lembut"));
+    aksi.push_back(nullptr);
+    isi->addLayout(hbox(aksi));
 }
-
-QLineEdit* Jendela::buatInputSandi(const QString& petunjuk) {
-    QLineEdit* input = new QLineEdit;
-    input->setEchoMode(QLineEdit::Password);
-    input->setPlaceholderText(petunjuk);
-    return input;
-}
-
 void Jendela::profilSandi(QVBoxLayout* isi) {
     isi->addLayout(header("Keamanan & Ganti Password", "Minimal 6 karakter dan tanpa tanda koma"));
-    QLineEdit* sandiLama = buatInputSandi("Masukkan password saat ini");
-    QLineEdit* sandiBaru = buatInputSandi("Minimal 6 karakter");
-    QLineEdit* sandiUlang = buatInputSandi("Ketik ulang password baru");
-    isi->addWidget(buatLabel("Password Saat Ini", "tebal"));
-    isi->addWidget(sandiLama);
-    isi->addWidget(buatLabel("Password Baru", "tebal"));
-    isi->addWidget(sandiBaru);
-    isi->addWidget(buatLabel("Konfirmasi Password Baru", "tebal"));
-    isi->addWidget(sandiUlang);
-
-    QCheckBox* tampilkanSandi = new QCheckBox("Tampilkan karakter password");
-    connect(tampilkanSandi, &QCheckBox::toggled, this, [sandiLama, sandiBaru, sandiUlang](bool tampil) {
-        QLineEdit::EchoMode mode = tampil ? QLineEdit::Normal : QLineEdit::Password;
-        sandiLama->setEchoMode(mode);
-        sandiBaru->setEchoMode(mode);
-        sandiUlang->setEchoMode(mode);
-    });
-    isi->addWidget(tampilkanSandi);
-
-    QHBoxLayout* barisTombol = new QHBoxLayout;
-    barisTombol->addWidget(tombol("Simpan Password Baru", [this, sandiLama, sandiBaru, sandiUlang] {
-        string akun = guru ? user : idSiswa;
-        if (keStd(sandiLama->text()) != ambilSandi(akun)) { peringatan("Password saat ini salah."); return; }
-        if (sandiBaru->text().trimmed().length() < 6 || !teksValid(keStd(sandiBaru->text()))) {
-            peringatan("Password baru minimal 6 karakter dan tanpa koma.");
-            return;
-        }
-        if (sandiBaru->text() != sandiUlang->text()) { peringatan("Konfirmasi password baru tidak sama."); return; }
-        cekSimpan(simpanSandi(akun, keStd(sandiBaru->text())), "Password berhasil diubah.");
-    }, guru ? "" : "hijau"));
-    barisTombol->addStretch();
-    isi->addLayout(barisTombol);
+    const char* label[] = {"Password Saat Ini", "Password Baru", "Konfirmasi Password Baru"};
+    const char* petunjuk[] = {"Masukkan password saat ini", "Minimal 6 karakter", "Ketik ulang password baru"};
+    vector<QLineEdit*> kolom;
+    for (int i = 0; i < 3; i++) {
+        kolom.push_back(input("", petunjuk[i])); kolom.back()->setEchoMode(QLineEdit::Password);
+        isi->addWidget(lbl(label[i], "tebal")); isi->addWidget(kolom.back());
+    }
+    QCheckBox* tampil = new QCheckBox("Tampilkan karakter password");
+    connect(tampil, &QCheckBox::toggled, this, [kolom](bool t) { for (QLineEdit* e : kolom) e->setEchoMode(t ? QLineEdit::Normal : QLineEdit::Password); });
+    isi->addWidget(tampil);
+    isi->addLayout(hbox({tombol("Simpan Password Baru", [this, kolom] {
+        string akun = guru ? user : idSiswa, baru = keStd(kolom[1]->text());
+        if (keStd(kolom[0]->text()) != ambilSandi(akun)) return peringatan("Password saat ini salah.");
+        if (kolom[1]->text().trimmed().length() < 6 || !teksValid(baru)) return peringatan("Password baru minimal 6 karakter dan tanpa koma.");
+        if (kolom[1]->text() != kolom[2]->text()) return peringatan("Konfirmasi password baru tidak sama.");
+        cekSimpan(simpanSandi(akun, baru), "Password berhasil diubah.");
+    }, guru ? "" : "hijau"), nullptr}));
 }
-
-QFrame* Jendela::buatKartuTema(const QString& judul, const QString& keterangan, bool untukGelap) {
+QFrame* Jendela::buatKartuTema(const QString& judul, const QString& ket, bool untukGelap) {
     bool dipakai = (gelap == untukGelap);
-    QFrame* kartu = new QFrame;
-    kartu->setObjectName("baris");
-    QVBoxLayout* isi = new QVBoxLayout(kartu);
-    isi->setContentsMargins(16, 16, 16, 16);
-    isi->setSpacing(8);
-    QHBoxLayout* atas = new QHBoxLayout;
-    atas->addWidget(buatLabel(judul, "tebal"), 1);
-    if (dipakai) atas->addWidget(labelStatus("Aktif", "hijau"));
-    isi->addLayout(atas);
-    QLabel* labelKet = buatLabel(keterangan, "redup");
-    labelKet->setWordWrap(true);
-    isi->addWidget(labelKet);
-    isi->addWidget(tombol(dipakai ? "Sedang Digunakan" : "Gunakan Tema Ini", [this, untukGelap] {
-        gelap = untukGelap;
-        terapkanTema();
-        muatUlang();
-    }, dipakai ? "hijau" : "lembut"));
-    return kartu;
+    Isi atas = {{lbl(judul, "tebal"), 1}};
+    if (dipakai) atas.push_back(lencana("Aktif", "hijau"));
+    return kotak("baris", vbox({hbox(atas), lbl(ket, "redup", true),
+        tombol(dipakai ? "Sedang Digunakan" : "Gunakan Tema Ini", [this, untukGelap] { gelap = untukGelap; terapkanTema(); muatUlang(); }, dipakai ? "hijau" : "lembut")}, 8), 16, 16);
 }
-
 void Jendela::profilTema(QVBoxLayout* isi) {
     isi->addLayout(header("Pengaturan Tampilan", "Pilih tema warna antarmuka"));
-    QHBoxLayout* baris = new QHBoxLayout;
-    baris->setSpacing(12);
-    baris->addWidget(buatKartuTema("Mode Terang (Light)", "Latar cerah lembut dengan kontras tinggi untuk penggunaan siang hari.", false));
-    baris->addWidget(buatKartuTema("Mode Gelap (Dark)", "Latar biru malam gelap untuk mengurangi silau pada ruangan minim cahaya.", true));
-    isi->addLayout(baris);
+    isi->addLayout(hbox({buatKartuTema("Mode Terang (Light)", "Latar cerah lembut dengan kontras tinggi untuk penggunaan siang hari.", false),
+                         buatKartuTema("Mode Gelap (Dark)", "Latar biru malam gelap untuk mengurangi silau pada ruangan minim cahaya.", true)}, 12));
 }
-
-void Jendela::profilTentang(QVBoxLayout* isi) {
-    isi->addLayout(header("Tentang Aplikasi easyClass", "Sistem Informasi Manajemen & Komunikasi Wali Kelas – Wali Murid (Versi 1.0)"));
-    isi->addWidget(buatBarisProfil("Mata Kuliah", "Dasar Pemrograman (2026)"));
-    isi->addWidget(buatBarisProfil("Jenis Proyek", "Proyek Akhir / UAS Semester"));
-    isi->addWidget(buatBarisProfil("Teknologi", "C++17 & Qt Widgets (Penyimpanan CSV Lokal)"));
-    isi->addWidget(buatLabel("Tim Pengembang", "tebal"));
-    isi->addWidget(buatBarisProfil("26032014051", "BRENDI IZZUL HAQ — UI/UX Designer & GUI"));
-    isi->addWidget(buatBarisProfil("26032014075", "ANANDA RIZKY PRATAMA — Programmer & Integrator"));
-    isi->addWidget(buatBarisProfil("26032014020", "PARASIKA PUTRI KALIMASAHADA — Dokumentator & QC"));
-}
-
 void Jendela::halProfil() {
-    QHBoxLayout* susunan = new QHBoxLayout;
-    susunan->setSpacing(16);
-
-    QVBoxLayout* isiKiri;
-    QFrame* kartuKiri = buatKartu(&isiKiri);
-    kartuKiri->setFixedWidth(280);
-    isiKiri->setAlignment(Qt::AlignTop);
-    QHBoxLayout* barisAvatar = new QHBoxLayout;
-    barisAvatar->addStretch();
-    barisAvatar->addWidget(buatAvatar(keQt(nama).trimmed(), 72, guru ? "avatarUtama" : "avatarHijau"));
-    barisAvatar->addStretch();
-    isiKiri->addLayout(barisAvatar);
-    QLabel* labelNama = buatLabel(keQt(nama), "subjudul");
+    QLabel* labelNama = lbl(keQt(nama), "subjudul");
     labelNama->setAlignment(Qt::AlignCenter);
-    isiKiri->addWidget(labelNama);
-    QHBoxLayout* barisPeran = new QHBoxLayout;
-    barisPeran->addStretch();
-    barisPeran->addWidget(labelStatus((guru ? "Wali Kelas · Kelas " : "Wali Murid · Kelas ") + keQt(kelas), guru ? "biru" : "hijau"));
-    barisPeran->addStretch();
-    isiKiri->addLayout(barisPeran);
-    isiKiri->addSpacing(8);
-
-    const vector<std::pair<string, QString>> daftarSub = {
-        {"akun", "Informasi Akun"}, {"pw", "Keamanan & Password"},
-        {"tema", "Pengaturan Tampilan"}, {"tentang", "Tentang Aplikasi"}};
-    for (const auto& sub : daftarSub) {
+    Isi kiri = {hbox({nullptr, avatar(keQt(nama).trimmed(), 72, guru ? "avatarUtama" : "avatarHijau"), nullptr}), labelNama,
+                hbox({nullptr, lencana((guru ? "Wali Kelas · Kelas " : "Wali Murid · Kelas ") + keQt(kelas), guru ? "biru" : "hijau"), nullptr}), jeda(8)};
+    const vector<std::pair<string, QString>> submenu = {{"akun", "Informasi Akun"}, {"pw", "Keamanan & Password"},
+                                                        {"tema", "Pengaturan Tampilan"}, {"tentang", "Tentang Aplikasi"}};
+    for (const auto& sub : submenu) {
         string kode = sub.first;
-        bool aktif = (subProfil == kode);
-        QPushButton* btn = this->tombol(sub.second, [this, kode] {
-            subProfil = kode;
-            editProfil = false;
-            muatUlang();
-        }, aktif ? (guru ? "" : "hijau") : "lembut");
-        btn->setStyleSheet("text-align:left; padding:8px 12px;");
-        isiKiri->addWidget(btn);
+        QPushButton* b = tombol(sub.second, [this, kode] { subProfil = kode; editProfil = false; muatUlang(); },
+                                subProfil == kode ? (guru ? "" : "hijau") : "lembut");
+        b->setStyleSheet("text-align:left; padding:8px 12px;");
+        kiri.push_back(b);
     }
-    isiKiri->addStretch();
-    isiKiri->addWidget(tombol("Keluar dari Akun", [this] { keluar(); }, "merah"));
-    susunan->addWidget(kartuKiri);
-
-    QVBoxLayout* isiKanan;
-    QFrame* kartuKanan = buatKartu(&isiKanan);
+    kiri.push_back(nullptr);
+    kiri.push_back(tombol("Keluar dari Akun", [this] { keluar(); }, "merah"));
+    QFrame* kartuKiri = kartu(kiri);
+    kartuKiri->setFixedWidth(280);
+    kartuKiri->layout()->setAlignment(Qt::AlignTop);
+    QFrame* kartuKanan = kartu({});
+    QVBoxLayout* isiKanan = static_cast<QVBoxLayout*>(kartuKanan->layout());
     if (subProfil == "akun") profilAkun(isiKanan);
     else if (subProfil == "pw") profilSandi(isiKanan);
     else if (subProfil == "tema") profilTema(isiKanan);
-    else profilTentang(isiKanan);
+    else {
+        isiKanan->addLayout(header("Tentang Aplikasi easyClass", "Sistem Informasi Manajemen & Komunikasi Wali Kelas – Wali Murid (Versi 1.0)"));
+        const QString info[][2] = {{"Mata Kuliah", "Dasar Pemrograman (2026)"}, {"Jenis Proyek", "Proyek Akhir / UAS Semester"},
+                                   {"Teknologi", "C++17 & Qt Widgets (Penyimpanan CSV Lokal)"}};
+        for (const auto& b : info) isiKanan->addWidget(barisProfil(b[0], b[1]));
+        isiKanan->addWidget(lbl("Tim Pengembang", "tebal"));
+        const QString tim[][2] = {{"26032014051", "BRENDI IZZUL HAQ — UI/UX Designer & GUI"},
+                                  {"26032014075", "ANANDA RIZKY PRATAMA — Programmer & Integrator"},
+                                  {"26032014020", "PARASIKA PUTRI KALIMASAHADA — Dokumentator & QC"}};
+        for (const auto& b : tim) isiKanan->addWidget(barisProfil(b[0], b[1]));
+    }
     isiKanan->addStretch();
-    susunan->addWidget(kartuKanan, 1);
-    layout->addLayout(susunan);
+    layout->addLayout(hbox({kartuKiri, {kartuKanan, 1}}, 16));
 }
 
-// =====================================================
-// 4h. Navigasi dan login
-// =====================================================
+// Navigasi dan login
 QStringList Jendela::daftarMenu() {
-    if (guru) {
-        return {"Beranda", "Data Siswa", "Absensi", "Izin", "Tugas Harian", "Pengumuman", "Ringkasan", "Pesan", "Profil"};
-    }
+    if (guru) return {"Beranda", "Data Siswa", "Absensi", "Izin", "Tugas Harian", "Pengumuman", "Ringkasan", "Pesan", "Profil"};
     return {"Beranda", "Kehadiran", "Ajukan Izin", "Tugas", "Pengumuman", "Pesan", "Profil"};
 }
-
 void Jendela::tampilkanHalaman(int nomorMenu) {
     if (nomorMenu < 0 || !isi) return;
     QString menu = daftarMenu()[nomorMenu];
-
-    QScrollArea* gulir = new QScrollArea;
-    gulir->setWidgetResizable(true);
     QWidget* konten = new QWidget;
     konten->setObjectName("latarUtama");
     layout = new QVBoxLayout(konten);
-    layout->setContentsMargins(28, 24, 28, 32);
-    layout->setSpacing(16);
-
-    QString judul = menu;
-    QString subjudul = guru ? QDate::currentDate().toString("dddd, dd MMMM yyyy")
-                                   : "Murid: " + keQt(ambilSiswa(idSiswa).namaSiswa);
-    QVBoxLayout* teksAtas = new QVBoxLayout;
-    teksAtas->setSpacing(4);
-    teksAtas->addWidget(buatLabel(judul, "judul"));
-    teksAtas->addWidget(buatLabel(subjudul, "redup"));
-    QHBoxLayout* atas = new QHBoxLayout;
-    atas->addLayout(teksAtas, 1);
-    atas->addWidget(labelStatus("Kelas " + keQt(kelas), "biru"));
-    atas->addWidget(tombol("Keluar", [this] { keluar(); }, "merah"));
-    layout->addLayout(atas);
-
-    if (menu == "Beranda") halBeranda();
-    else if (menu == "Data Siswa") halSiswa();
-    else if (menu == "Absensi") halAbsensi();
-    else if (menu == "Kehadiran") halKehadiran();
-    else if (menu == "Izin" || menu == "Ajukan Izin") halIzin();
-    else if (menu == "Tugas Harian" || menu == "Tugas") halTugas();
-    else if (menu == "Pengumuman") halPengumuman();
-    else if (menu == "Ringkasan") halRingkasan();
-    else if (menu == "Pesan") halPesan();
-    else if (menu == "Profil") halProfil();
-
+    layout->setContentsMargins(28, 24, 28, 32); layout->setSpacing(16);
+    QString sub = guru ? QDate::currentDate().toString("dddd, dd MMMM yyyy") : "Murid: " + keQt(ambilSiswa(idSiswa).namaSiswa);
+    layout->addLayout(hbox({{vbox({lbl(menu, "judul"), lbl(sub, "redup")}, 4), 1}, lencana("Kelas " + keQt(kelas), "biru"),
+                            tombol("Keluar", [this] { keluar(); }, "merah")}));
+    using Hal = void (Jendela::*)();
+    static const std::map<QString, Hal> halaman = {
+        {"Beranda", &Jendela::halBeranda}, {"Data Siswa", &Jendela::halSiswa}, {"Absensi", &Jendela::halAbsensi},
+        {"Kehadiran", &Jendela::halKehadiran}, {"Izin", &Jendela::halIzin}, {"Ajukan Izin", &Jendela::halIzin},
+        {"Tugas Harian", &Jendela::halTugas}, {"Tugas", &Jendela::halTugas}, {"Pengumuman", &Jendela::halPengumuman},
+        {"Ringkasan", &Jendela::halRingkasan}, {"Pesan", &Jendela::halPesan}, {"Profil", &Jendela::halProfil}};
+    auto hal = halaman.find(menu);
+    if (hal != halaman.end()) (this->*hal->second)();
     layout->addStretch();
-    gulir->setWidget(konten);
-
-    while (QLayoutItem* lama = isi->layout()->takeAt(0)) {
-        if (lama->widget()) lama->widget()->deleteLater();
-        delete lama;
-    }
+    QScrollArea* gulir = new QScrollArea;
+    gulir->setWidgetResizable(true); gulir->setWidget(konten);
+    while (QLayoutItem* lama = isi->layout()->takeAt(0)) { if (lama->widget()) lama->widget()->deleteLater(); delete lama; }
     isi->layout()->addWidget(gulir);
 }
-
-void Jendela::masukDashboard(bool guru, const string& idSiswa, const string& kelas, const string& nama, const string& username) {
-    this->guru = guru;
-    this->idSiswa = idSiswa;
-    this->kelas = kelas;
-    this->nama = nama;
-    user = username;
-    kataCari.clear();
-    tmpAbsen.clear();
-    tmpKet.clear();
-    subProfil = "akun";
-    editProfil = false;
-    if (this->guru && !siswaDiKelas().empty()) this->idSiswa = siswaDiKelas()[0].idSiswa;
-
-    QWidget* akar = new QWidget;
-    QHBoxLayout* tataAkar = new QHBoxLayout(akar);
-    tataAkar->setContentsMargins(0, 0, 0, 0);
-    tataAkar->setSpacing(0);
-
-    QFrame* panelSamping = new QFrame;
-    panelSamping->setObjectName("sidebar");
-    panelSamping->setFixedWidth(240);
-    QVBoxLayout* tataSamping = new QVBoxLayout(panelSamping);
-    tataSamping->setContentsMargins(16, 24, 16, 16);
-    tataSamping->setSpacing(8);
-    QPixmap logo = muatLogo(38);
-    if (!logo.isNull()) {
-        QLabel* labelLogo = new QLabel;
-        labelLogo->setPixmap(logo);
-        tataSamping->addWidget(labelLogo);
-    } else {
-        tataSamping->addWidget(buatLabel("easyClass", "merek"));
-    }
-    tataSamping->addSpacing(12);
-    tataSamping->addWidget(buatLabel("Menu utama", "keteranganSamping"));
+void Jendela::masukDashboard(bool sebagaiGuru, const string& id, const string& kls, const string& nm, const string& username) {
+    guru = sebagaiGuru; idSiswa = id; kelas = kls; nama = nm; user = username;
+    kataCari.clear(); tmpAbsen.clear(); tmpKet.clear();
+    subProfil = "akun"; editProfil = false;
+    vector<Siswa> sekelas = siswaDiKelas();
+    if (guru && !sekelas.empty()) idSiswa = sekelas[0].idSiswa;
     nav = new QListWidget;
-    nav->setObjectName("menu");
-    nav->setFocusPolicy(Qt::NoFocus);
-    nav->setCursor(Qt::PointingHandCursor);
+    nav->setObjectName("menu"); nav->setFocusPolicy(Qt::NoFocus); nav->setCursor(Qt::PointingHandCursor);
     nav->addItems(daftarMenu());
-    tataSamping->addWidget(nav);
-
+    QFrame* samping = kotak("sidebar", vbox({logoAtauMerek(38), jeda(12), lbl("Menu utama", "keteranganSamping"), nav}, 8));
+    samping->layout()->setContentsMargins(16, 24, 16, 16);
+    samping->setFixedWidth(240);
     isi = new QWidget;
     isi->setObjectName("latarUtama");
-    new QVBoxLayout(isi);
-    isi->layout()->setContentsMargins(0, 0, 0, 0);
-
-    tataAkar->addWidget(panelSamping);
-    tataAkar->addWidget(isi, 1);
-    setCentralWidget(akar);
-
+    (new QVBoxLayout(isi))->setContentsMargins(0, 0, 0, 0);
+    setCentralWidget(wadah(hbox({samping, {isi, 1}}, 0)));
     connect(nav, &QListWidget::currentRowChanged, this, [this](int nomor) { tampilkanHalaman(nomor); });
     nav->setCurrentRow(0);
 }
-
 void Jendela::prosesLoginGuru(const string& username, const string& sandi) {
-    string usernameKecil = keStd(keQt(username).toLower());
-    for (const AkunGuru& guru : DAFTAR_GURU) {
-        if (guru.username != usernameKecil) continue;
-        if (sandi != ambilSandi(guru.username)) { peringatan("Password salah."); return; }
-        QTimer::singleShot(0, this, [this, guru] { masukDashboard(true, "", guru.kelas, guru.nama, guru.username); });
+    string kecil = keStd(keQt(username).toLower());
+    for (const AkunGuru& g : DAFTAR_GURU) {
+        if (g.username != kecil) continue;
+        if (sandi != ambilSandi(g.username)) return peringatan("Password salah.");
+        QTimer::singleShot(0, this, [this, g] { masukDashboard(true, "", g.kelas, g.nama, g.username); });
         return;
     }
     peringatan("Username wali kelas tidak ditemukan.");
 }
-
-void Jendela::prosesLoginWali(const string& idSiswa, const string& sandi) {
-    string id = keStd(keQt(idSiswa).toUpper());
-    if (!cekIdSiswa(id)) { peringatan("ID siswa tidak ditemukan."); return; }
-    if (sandi != ambilSandi(id)) { peringatan("Password salah."); return; }
-    Siswa siswa = ambilSiswa(id);
-    QTimer::singleShot(0, this, [this, siswa] { masukDashboard(false, siswa.idSiswa, siswa.kelas, siswa.namaOrangTua); });
+void Jendela::prosesLoginWali(const string& idInput, const string& sandi) {
+    string id = keStd(keQt(idInput).toUpper());
+    if (!cekIdSiswa(id)) return peringatan("ID siswa tidak ditemukan.");
+    if (sandi != ambilSandi(id)) return peringatan("Password salah.");
+    Siswa s = ambilSiswa(id);
+    QTimer::singleShot(0, this, [this, s] { masukDashboard(false, s.idSiswa, s.kelas, s.namaOrangTua); });
 }
-
-QFrame* Jendela::buatPanelHero() {
-    QFrame* panel = new QFrame;
-    panel->setObjectName("panelHero");
-    QVBoxLayout* isi = new QVBoxLayout(panel);
-    isi->setContentsMargins(56, 48, 56, 48);
-    isi->setSpacing(18);
-
-    QPixmap logo = muatLogo(54);
-    if (!logo.isNull()) {
-        QLabel* labelLogo = new QLabel;
-        labelLogo->setPixmap(logo);
-        isi->addWidget(labelLogo);
-    } else {
-        isi->addWidget(buatLabel("easyClass", "merek"));
-    }
-    isi->addStretch();
-    isi->addWidget(buatLabel("Portal sekolah dan wali murid", "heroTag"));
-    isi->addWidget(buatLabel("Komunikasi kelas\nlebih rapi dan tenang", "heroJudul"));
-    QLabel* deskripsi = buatLabel("Pantau kehadiran harian, pengajuan izin digital, tugas, serta pengumuman kelas dalam satu aplikasi.", "heroIsi");
-    deskripsi->setWordWrap(true);
-    isi->addWidget(deskripsi);
-    isi->addSpacing(8);
-
-    const vector<std::pair<QString, QString>> fitur = {
-        {"Absensi & Rekap Otomatis", "Kehadiran tercatat harian tanpa rekap manual."},
-        {"Izin Digital dengan Bukti", "Wali murid lampirkan surat izin langsung dari rumah."},
-        {"Pengumuman Terpantau", "Status baca tiap wali murid terlihat jelas."}};
-    for (const auto& satuFitur : fitur) {
-        QFrame* kotak = new QFrame;
-        kotak->setObjectName("heroFitur");
-        QVBoxLayout* isiKotak = new QVBoxLayout(kotak);
-        isiKotak->setContentsMargins(16, 12, 16, 12);
-        isiKotak->setSpacing(4);
-        isiKotak->addWidget(buatLabel(satuFitur.first, "heroFiturJudul"));
-        isiKotak->addWidget(buatLabel(satuFitur.second, "heroFiturIsi"));
-        isi->addWidget(kotak);
-    }
-    isi->addStretch();
-    isi->addWidget(buatLabel("easyClass v1.0 · Mata Kuliah Dasar Pemrograman 2026", "heroKaki"));
-    return panel;
+static QFrame* panelHero() {
+    Isi v = {logoAtauMerek(54), nullptr, lbl("Portal sekolah dan wali murid", "heroTag"), lbl("Komunikasi kelas\nlebih rapi dan tenang", "heroJudul"),
+             lbl("Pantau kehadiran harian, pengajuan izin digital, tugas, serta pengumuman kelas dalam satu aplikasi.", "heroIsi", true), jeda(8)};
+    const QString fitur[][2] = {{"Absensi & Rekap Otomatis", "Kehadiran tercatat harian tanpa rekap manual."},
+                                {"Izin Digital dengan Bukti", "Wali murid lampirkan surat izin langsung dari rumah."},
+                                {"Pengumuman Terpantau", "Status baca tiap wali murid terlihat jelas."}};
+    for (const auto& f : fitur) v.push_back(kotak("heroFitur", vbox({lbl(f[0], "heroFiturJudul"), lbl(f[1], "heroFiturIsi")}, 4)));
+    v.push_back(nullptr);
+    v.push_back(lbl("easyClass v1.0 · Mata Kuliah Dasar Pemrograman 2026", "heroKaki"));
+    return kotak("panelHero", vbox(v, 18), 56, 48);
 }
-
 Jendela::Jendela() {
     terapkanTema();
     siapkanDataAwal();
 }
-
 void Jendela::tampilkanLogin() {
     loginGuru = true;
-    QWidget* akar = new QWidget;
-    QHBoxLayout* tataAkar = new QHBoxLayout(akar);
-    tataAkar->setContentsMargins(0, 0, 0, 0);
-    tataAkar->setSpacing(0);
-
-    QWidget* panelKanan = new QWidget;
-    panelKanan->setObjectName("latarUtama");
-    QVBoxLayout* tataKanan = new QVBoxLayout(panelKanan);
-    tataKanan->setAlignment(Qt::AlignCenter);
-    tataKanan->setContentsMargins(32, 32, 32, 32);
-
-    QVBoxLayout* isi;
-    QFrame* kartu = buatKartu(&isi);
-    kartu->setFixedWidth(410);
-    isi->setContentsMargins(32, 32, 32, 32);
-
-    QLabel* judul = buatLabel("Masuk ke easyClass");
-    judul->setStyleSheet("font-size:20px; font-weight:600;");
-    isi->addWidget(judul);
-    isi->addWidget(buatLabel("Masuk sesuai peran akun", "redup"));
-
-    QFrame* wadahPeran = new QFrame;
-    wadahPeran->setObjectName("baris");
-    QHBoxLayout* barisPeran = new QHBoxLayout(wadahPeran);
-    barisPeran->setContentsMargins(4, 4, 4, 4);
-    barisPeran->setSpacing(4);
-    QPushButton* tombolGuru = new QPushButton("Wali Kelas");
-    QPushButton* tombolWali = new QPushButton("Wali Murid");
-    tombolWali->setObjectName("lembut");
-    for (QPushButton* tombol : {tombolGuru, tombolWali}) {
-        tombol->setCursor(Qt::PointingHandCursor);
-        barisPeran->addWidget(tombol, 1);
-    }
-    isi->addWidget(wadahPeran);
-
-    QLabel* labelUser = buatLabel("Username Wali Kelas", "tebal");
-    QLineEdit* inputUser = new QLineEdit("bu.sari");
-    inputUser->setPlaceholderText("Contoh: bu.sari");
-    QLineEdit* inputSandi = new QLineEdit(SANDI_BAWAAN);
-    inputSandi->setEchoMode(QLineEdit::Password);
-    inputSandi->setPlaceholderText("Masukkan password");
-    QCheckBox* tampilkanSandi = new QCheckBox("Tampilkan password");
-    connect(tampilkanSandi, &QCheckBox::toggled, this, [inputSandi](bool tampil) {
-        inputSandi->setEchoMode(tampil ? QLineEdit::Normal : QLineEdit::Password);
-    });
-    QPushButton* tombolMasuk = tombol("Masuk ke Dashboard", [] {});
-    tombolMasuk->setMinimumHeight(42);
-
-    auto pilihPeran = [this, tombolGuru, tombolWali, labelUser, inputUser, tombolMasuk](bool guru) {
-        loginGuru = guru;
-        tombolGuru->setObjectName(guru ? "" : "lembut");
-        tombolWali->setObjectName(guru ? "lembut" : "hijau");
-        tombolMasuk->setObjectName(guru ? "" : "hijau");
-        labelUser->setText(guru ? "Username Wali Kelas" : "ID Siswa");
-        inputUser->setText(guru ? "bu.sari" : "S001");
-        inputUser->setPlaceholderText(guru ? "Contoh: bu.sari" : "Contoh: S001");
-        for (QPushButton* tombol : {tombolGuru, tombolWali, tombolMasuk}) {
-            tombol->style()->unpolish(tombol);
-            tombol->style()->polish(tombol);
-        }
-    };
-    connect(tombolGuru, &QPushButton::clicked, this, [pilihPeran] { pilihPeran(true); });
-    connect(tombolWali, &QPushButton::clicked, this, [pilihPeran] { pilihPeran(false); });
-
-    auto prosesMasuk = [this, inputUser, inputSandi] {
-        string username = keStd(inputUser->text());
-        string sandi = keStd(inputSandi->text());
-        if (username.empty()) { peringatan("Isi username atau ID siswa terlebih dahulu."); return; }
+    QPushButton* tbGuru = tombol("Wali Kelas", [] {}); QPushButton* tbWali = tombol("Wali Murid", [] {}, "lembut");
+    QLabel* labelUser = lbl("Username Wali Kelas", "tebal");
+    QLineEdit* inUser = input("bu.sari", "Contoh: bu.sari"); QLineEdit* inSandi = input(SANDI_BAWAAN, "Masukkan password");
+    inSandi->setEchoMode(QLineEdit::Password);
+    QCheckBox* tampil = new QCheckBox("Tampilkan password");
+    connect(tampil, &QCheckBox::toggled, this, [inSandi](bool t) { inSandi->setEchoMode(t ? QLineEdit::Normal : QLineEdit::Password); });
+    auto proses = [this, inUser, inSandi] {
+        string username = keStd(inUser->text()), sandi = keStd(inSandi->text());
+        if (username.empty()) return peringatan("Isi username atau ID siswa terlebih dahulu.");
         if (loginGuru) prosesLoginGuru(username, sandi);
         else prosesLoginWali(username, sandi);
     };
-    connect(tombolMasuk, &QPushButton::clicked, this, prosesMasuk);
-    connect(inputUser, &QLineEdit::returnPressed, this, prosesMasuk);
-    connect(inputSandi, &QLineEdit::returnPressed, this, prosesMasuk);
-
-    QFrame* kotakBantuan = new QFrame;
-    kotakBantuan->setObjectName("baris");
-    QVBoxLayout* isiBantuan = new QVBoxLayout(kotakBantuan);
-    isiBantuan->setContentsMargins(16, 12, 16, 12);
-    isiBantuan->setSpacing(4);
-    isiBantuan->addWidget(buatLabel("Akun Uji Coba (Password: 12345678)", "tebal"));
-    isiBantuan->addWidget(buatLabel("• Wali Kelas: bu.sari (3B), pak.budi (3A), bu.rina (3C)\n• Wali Murid: S001 s.d. S010", "redup"));
-
-    isi->addSpacing(4);
-    isi->addWidget(labelUser);
-    isi->addWidget(inputUser);
-    isi->addWidget(buatLabel("Password", "tebal"));
-    isi->addWidget(inputSandi);
-    isi->addWidget(tampilkanSandi);
-    isi->addSpacing(4);
-    isi->addWidget(tombolMasuk);
-    isi->addSpacing(6);
-    isi->addWidget(kotakBantuan);
-    tataKanan->addWidget(kartu);
-
-    tataAkar->addWidget(buatPanelHero(), 11);
-    tataAkar->addWidget(panelKanan, 10);
-    setCentralWidget(akar);
+    QPushButton* masuk = tombol("Masuk ke Dashboard", proses);
+    masuk->setMinimumHeight(42);
+    connect(inUser, &QLineEdit::returnPressed, this, proses);
+    connect(inSandi, &QLineEdit::returnPressed, this, proses);
+    auto pilihPeran = [this, tbGuru, tbWali, labelUser, inUser, masuk](bool g) {
+        loginGuru = g;
+        tbGuru->setObjectName(g ? "" : "lembut");
+        tbWali->setObjectName(g ? "lembut" : "hijau");
+        masuk->setObjectName(g ? "" : "hijau");
+        labelUser->setText(g ? "Username Wali Kelas" : "ID Siswa");
+        inUser->setText(g ? "bu.sari" : "S001");
+        inUser->setPlaceholderText(g ? "Contoh: bu.sari" : "Contoh: S001");
+        for (QPushButton* b : {tbGuru, tbWali, masuk}) { b->style()->unpolish(b); b->style()->polish(b); }
+    };
+    connect(tbGuru, &QPushButton::clicked, this, [pilihPeran] { pilihPeran(true); });
+    connect(tbWali, &QPushButton::clicked, this, [pilihPeran] { pilihPeran(false); });
+    QLabel* judul = lbl("Masuk ke easyClass");
+    judul->setStyleSheet("font-size:20px; font-weight:600;");
+    QFrame* bantuan = kotak("baris", vbox({lbl("Akun Uji Coba (Password: 12345678)", "tebal"),
+        lbl("• Wali Kelas: bu.sari (3B), pak.budi (3A), bu.rina (3C)\n• Wali Murid: S001 s.d. S010", "redup")}, 4));
+    QFrame* kartuLogin = kartu({judul, lbl("Masuk sesuai peran akun", "redup"), kotak("baris", hbox({{tbGuru, 1}, {tbWali, 1}}, 4), 4, 4),
+        jeda(4), labelUser, inUser, lbl("Password", "tebal"), inSandi, tampil, jeda(4), masuk, jeda(6), bantuan});
+    kartuLogin->setFixedWidth(410);
+    kartuLogin->layout()->setContentsMargins(32, 32, 32, 32);
+    QVBoxLayout* tataKanan = vbox({kartuLogin});
+    tataKanan->setAlignment(Qt::AlignCenter);
+    QWidget* kanan = new QWidget;
+    kanan->setObjectName("latarUtama"); kanan->setLayout(tataKanan);
+    tataKanan->setContentsMargins(32, 32, 32, 32);
+    setCentralWidget(wadah(hbox({{panelHero(), 11}, {kanan, 10}}, 0)));
 }
