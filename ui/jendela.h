@@ -10,12 +10,32 @@ class Jendela : public QMainWindow {
     string idSiswa = "S001", kelas = "3B", nama = "Bu Sari", user = "bu.sari";
     string subProfil = "akun", filterRekap = "Semua";
     Warna warna = pilihWarna(false);
-    QDate tanggalAbsensi = QDate(2026, 12, 4);
-    QString kataCari;
+    QDate tanggalAbsensi = QDate::currentDate();
+    QString kataCari, cariKontak;
     std::map<string, string> tmpAbsen, tmpKet;  // pilihan absensi yang belum disimpan
+    int halamanAktif = -1;
     QListWidget* nav = nullptr;
     QWidget* isi = nullptr;
     QVBoxLayout* layout = nullptr;
+
+    // Susunan responsif: menu yang sama, hanya posisi dan bentuknya berubah.
+    bool mobile = false, resizeTerjadwal = false, obrolanTerbuka = false;
+    int kolomStat = 5;
+    QFrame* samping = nullptr;
+    QFrame* bawah = nullptr;
+    vector<std::pair<int, QPushButton*>> tabBawah;
+    QBoxLayout* susunLogin = nullptr;
+    QFrame* heroLogin = nullptr;
+    QFrame* merekMobile = nullptr;
+    QFrame* kartuMasuk = nullptr;
+    QVBoxLayout* tataFormLogin = nullptr;
+    std::map<string, QString> drafPesan;
+    std::map<QString, QString> drafProfil;
+    QString drafSandi[3];
+
+    void sesuaikanUkuran(bool paksa = false);
+    QFrame* buatNavigasiBawah();
+    void bersihkanDrafProfil();
 
     // data per kelas
     vector<Siswa> siswaDiKelas();
@@ -29,6 +49,7 @@ class Jendela : public QMainWindow {
     // pembantu
     void terapkanTema();
     void muatUlang();
+    void gulirKeAtas();
     void cekSimpan(bool berhasil, const QString& pesanSukses = "Perubahan berhasil disimpan.");
     void peringatan(const QString& pesan) { QMessageBox::warning(this, "easyClass", pesan); }
     void keluar();
@@ -45,7 +66,7 @@ class Jendela : public QMainWindow {
     QFrame* buatDaftarKontak();
     QHBoxLayout* buatGelembung(const vector<string>& pesan);
     QFrame* buatRuangObrolan();
-    QFrame* buatKartuTema(const QString& judul, const QString& keterangan, bool untukGelap);
+    QFrame* buatKartuTema(const QString& judul, bool untukGelap);
 
     // halaman
     void halBeranda(); void halSiswa(); void halAbsensi(); void halKehadiran(); void halIzin();
@@ -58,6 +79,9 @@ class Jendela : public QMainWindow {
     void masukDashboard(bool guru, const string& idSiswa, const string& kelas, const string& nama, const string& username = "");
     void prosesLoginGuru(const string& username, const string& sandi);
     void prosesLoginWali(const string& idSiswa, const string& sandi);
+
+protected:
+    void resizeEvent(QResizeEvent* event) override;
 
 public:
     Jendela();
