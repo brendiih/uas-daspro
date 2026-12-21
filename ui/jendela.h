@@ -1,3 +1,4 @@
+// Deklarasi jendela utama easyClass.
 #pragma once
 #include <QtWidgets>
 #include <functional>
@@ -6,18 +7,22 @@
 #include "ui/theme.h"
 
 class Jendela : public QMainWindow {
+    // Login, tema, profil, dan rekap: status akun yang sedang aktif.
     bool guru = true, gelap = false, loginGuru = true, editProfil = false;
     string idSiswa = "S001", kelas = "3B", nama = "Bu Sari", user = "bu.sari";
     string subProfil = "akun", filterRekap = "Semua";
+    // Tema, Absensi, Data Siswa, Pesan: warna, tanggal, pencarian, dan draf absensi.
     Warna warna = pilihWarna(false);
     QDate tanggalAbsensi = QDate::currentDate();
     QString kataCari, cariKontak;
     std::map<string, string> tmpAbsen, tmpKet;  // pilihan absensi yang belum disimpan
+    // Navigasi: halaman aktif dan wadah isinya.
     int halamanAktif = -1;
     QListWidget* nav = nullptr;
     QWidget* isi = nullptr;
     QVBoxLayout* layout = nullptr;
 
+    // Tampilan mobile dan Login: widget yang berubah susunan, serta draf Pesan dan Profil.
     // Susunan responsif: menu yang sama, hanya posisi dan bentuknya berubah.
     bool mobile = false, resizeTerjadwal = false, obrolanTerbuka = false;
     int kolomStat = 5;
@@ -34,9 +39,11 @@ class Jendela : public QMainWindow {
     QString drafSandi[3];
 
     void sesuaikanUkuran(bool paksa = false);
+    void jadwalkanUkuran(int tundaMs);
     QFrame* buatNavigasiBawah();
     void bersihkanDrafProfil();
 
+    // Semua halaman: pengambilan data kelas aktif.
     // data per kelas
     vector<Siswa> siswaDiKelas();
     Siswa ambilSiswa(const string& id);
@@ -46,6 +53,7 @@ class Jendela : public QMainWindow {
     string statusAktif(const string& idSiswa, std::map<string, string>& tersimpan);
     string keteranganAktif(const string& idSiswa, const string& tanggal);
 
+    // Fungsi pembantu: dialog, penyimpanan, dan bagian halaman.
     // pembantu
     void terapkanTema();
     void muatUlang();
@@ -68,11 +76,13 @@ class Jendela : public QMainWindow {
     QFrame* buatRuangObrolan();
     QFrame* buatKartuTema(const QString& judul, bool untukGelap);
 
+    // Satu fungsi untuk tiap halaman, termasuk submenu Profil.
     // halaman
     void halBeranda(); void halSiswa(); void halAbsensi(); void halKehadiran(); void halIzin();
     void halTugas(); void halPengumuman(); void halRingkasan(); void halPesan(); void halProfil();
     void profilAkun(QVBoxLayout* isi); void profilSandi(QVBoxLayout* isi); void profilTema(QVBoxLayout* isi);
 
+    // Navigasi menu dan halaman Login.
     // navigasi dan login
     QStringList daftarMenu();
     void tampilkanHalaman(int nomorMenu);
@@ -80,6 +90,7 @@ class Jendela : public QMainWindow {
     void prosesLoginGuru(const string& username, const string& sandi);
     void prosesLoginWali(const string& idSiswa, const string& sandi);
 
+// Perubahan ukuran jendela (tampilan lebar/mobile).
 protected:
     void resizeEvent(QResizeEvent* event) override;
 
