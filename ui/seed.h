@@ -7,4 +7,4 @@ struct AkunGuru {
 };
 
 extern const std::vector<AkunGuru> DAFTAR_GURU;
-void siapkanDataAwal();
+bool siapkanDataAwal();
