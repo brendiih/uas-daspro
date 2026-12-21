@@ -3,7 +3,7 @@
 
 struct Warna {
     QString latar, kartu, lembut, teks, redup, garis;
-    QString utama, teksBtn, biruBg, hijau, hijauBg, kuning, kuningBg, merah, merahBg;
+    QString utama, teksBtn, biruBg, hijau, teksHijauBtn, hijauBg, kuning, kuningBg, merah, merahBg;
     QString sisi, sisiTeks, sisiRedup, sisiAktif, sisiAktifTeks, sisiHover;
 };
 
@@ -21,6 +21,7 @@ inline Warna pilihWarna(bool gelap) {
         w.teksBtn     = "#111113";
         w.biruBg     = "#27272A";
         w.hijau         = "#34D399";
+        w.teksHijauBtn  = "#111113";
         w.hijauBg     = "#122921";
         w.kuning        = "#FBBF24";
         w.kuningBg    = "#2B2210";
@@ -44,6 +45,7 @@ inline Warna pilihWarna(bool gelap) {
         w.teksBtn     = "#FFFFFF";
         w.biruBg     = "#EFF4FF";
         w.hijau         = "#15803D";
+        w.teksHijauBtn  = "#FFFFFF";
         w.hijauBg     = "#F0FDF4";
         w.kuning        = "#B45309";
         w.kuningBg    = "#FFFBEB";
@@ -85,8 +87,18 @@ inline const char* CSS_APP = R"(
     }
 
     QFrame#sidebar { background: @sisi; border-right: 1px solid @garis; }
+    QFrame#navigasiBawah { background: @sisi; border-top: 1px solid @garis; }
+    QPushButton#tabBawah {
+        background: transparent; color: @sisiRedup; padding: 10px 3px;
+        border-radius: 8px; border: none; font-size: 12px;
+    }
+    QPushButton#tabBawah:hover { background: @sisiHover; }
+    QPushButton#tabBawah:checked { background: @sisiAktif; color: @sisiAktifTeks; }
+    QPushButton#tabBawah::menu-indicator { width: 0px; }
+    QMenu { background: @kartu; color: @teks; border: 1px solid @garis; }
+    QMenu::item { padding: 8px 18px; }
+    QMenu::item:selected { background: @lembut; }
     QLabel#merek { color: @sisiTeks; font-size: 16px; font-weight: 600; }
-    QLabel#keteranganSamping { color: @sisiRedup; font-size: 11px; font-weight: 500; }
     QListWidget#menu {
         background: transparent;
         border: 0;
@@ -111,6 +123,7 @@ inline const char* CSS_APP = R"(
         padding: 8px 12px;
         min-height: 20px;
     }
+    QLineEdit:disabled { background: @lembut; color: @redup; }
     QLineEdit:focus, QComboBox:focus, QDateEdit:focus, QTextEdit:focus {
         border: 1px solid @utama;
     }
@@ -124,7 +137,8 @@ inline const char* CSS_APP = R"(
         font-weight: 500;
         font-size: 13px;
     }
-    QPushButton#hijau { background: @hijau; color: #FFFFFF; }
+    QPushButton#hijau { background: @hijau; color: @teksHijauBtn; }
+    QPushButton:disabled, QPushButton#lembut:disabled, QPushButton#hijau:disabled, QPushButton#merah:disabled { background: @lembut; color: @redup; border: 1px solid @garis; }
     QPushButton#lembut { background: @lembut; color: @teks; border: 1px solid @garis; }
     QPushButton#merah { background: @merahBg; color: @merah; border: 1px solid transparent; }
 
@@ -160,8 +174,8 @@ inline const char* CSS_APP = R"(
     QFrame#gelembungLawan { background: @kartu; border: 1px solid @garis; border-radius: 12px; border-bottom-left-radius: 4px; }
     QFrame#gelembungUtama QLabel#teksPutih { color: @teksBtn; }
     QFrame#gelembungUtama QLabel#metaPutih { color: @teksBtn; font-size: 11px; }
-    QFrame#gelembungHijau QLabel#teksPutih { color: #FFFFFF; }
-    QFrame#gelembungHijau QLabel#metaPutih { color: rgba(255,255,255,0.82); font-size: 11px; }
+    QFrame#gelembungHijau QLabel#teksPutih { color: @teksHijauBtn; }
+    QFrame#gelembungHijau QLabel#metaPutih { color: @teksHijauBtn; font-size: 11px; }
     QLabel#teksPutih { color: @teksBtn; }
     QLabel#metaPutih { color: @teksBtn; font-size: 11px; }
 
@@ -196,22 +210,13 @@ inline const char* CSS_APP = R"(
     QScrollArea { border: 0; background: transparent; }
 
     QFrame#panelHero { background: #141417; }
-    QLabel#heroTag { font-size: 11px; font-weight: 500; color: #A1A1AA; }
-    QLabel#heroJudul { font-size: 32px; font-weight: 600; color: #F4F4F5; letter-spacing: -0.5px; }
+    QLabel#heroJudul { font-size: 32px; font-weight: 600; color: #F4F4F5; }
     QLabel#heroIsi { font-size: 14px; color: #A1A1AA; }
-    QLabel#heroKaki { font-size: 12px; color: #71717A; }
-    QFrame#heroFitur {
-        background: rgba(255,255,255,0.03);
-        border: 1px solid rgba(255,255,255,0.08);
-        border-radius: 8px;
-    }
-    QLabel#heroFiturJudul { color: #F4F4F5; font-weight: 500; font-size: 13px; }
-    QLabel#heroFiturIsi { color: #A1A1AA; font-size: 12px; }
 )";
 
 inline QString tema(const Warna& w) {
     QString aturan = CSS_APP;
-    aturan.replace("@teksBtn", w.teksBtn);
+    aturan.replace("@teksBtn", w.teksBtn).replace("@teksHijauBtn", w.teksHijauBtn);
     aturan.replace("@sisiAktifTeks", w.sisiAktifTeks).replace("@sisiAktif", w.sisiAktif);
     aturan.replace("@sisiTeks", w.sisiTeks).replace("@sisiRedup", w.sisiRedup).replace("@sisiHover", w.sisiHover);
     aturan.replace("@biruBg", w.biruBg).replace("@hijauBg", w.hijauBg);
