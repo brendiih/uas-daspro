@@ -1,67 +1,31 @@
+// Warna dan gaya tampilan seluruh aplikasi.
 #pragma once
 #include <QString>
 
+// Daftar warna yang dipakai tema.
 struct Warna {
     QString latar, kartu, lembut, teks, redup, garis;
     QString utama, teksBtn, biruBg, hijau, teksHijauBtn, hijauBg, kuning, kuningBg, merah, merahBg;
     QString sisi, sisiTeks, sisiRedup, sisiAktif, sisiAktifTeks, sisiHover;
 };
 
+// Profil > Pengaturan Tampilan: nilai warna tema Gelap dan Terang.
 inline Warna pilihWarna(bool gelap) {
-    Warna w;
-    if (gelap) {
-        // Apple HIG-inspired Dark Graphite + high-contrast primary button text
-        w.latar         = "#111113";
-        w.kartu         = "#18181B";
-        w.lembut        = "#202024";
-        w.teks          = "#F4F4F5";
-        w.redup         = "#A1A1AA";
-        w.garis         = "#27272A";
-        w.utama         = "#E4E4E7";
-        w.teksBtn     = "#111113";
-        w.biruBg     = "#27272A";
-        w.hijau         = "#34D399";
-        w.teksHijauBtn  = "#111113";
-        w.hijauBg     = "#122921";
-        w.kuning        = "#FBBF24";
-        w.kuningBg    = "#2B2210";
-        w.merah         = "#F87171";
-        w.merahBg     = "#2C1616";
-        w.sisi          = "#141417";
-        w.sisiTeks      = "#F4F4F5";
-        w.sisiRedup     = "#71717A";
-        w.sisiAktif     = "#27272A";
-        w.sisiAktifTeks = "#FFFFFF";
-        w.sisiHover     = "rgba(255,255,255,0.06)";
-    } else {
-        // Apple HIG-inspired Light Unified Chrome + single slate-blue accent
-        w.latar         = "#F7F7F5";
-        w.kartu         = "#FFFFFF";
-        w.lembut        = "#F2F2EF";
-        w.teks          = "#18181B";
-        w.redup         = "#63636B";
-        w.garis         = "#E4E4E7";
-        w.utama         = "#0A58CA";
-        w.teksBtn     = "#FFFFFF";
-        w.biruBg     = "#EFF4FF";
-        w.hijau         = "#15803D";
-        w.teksHijauBtn  = "#FFFFFF";
-        w.hijauBg     = "#F0FDF4";
-        w.kuning        = "#B45309";
-        w.kuningBg    = "#FFFBEB";
-        w.merah         = "#B91C1C";
-        w.merahBg     = "#FEF2F2";
-        w.sisi          = "#EFEFED";
-        w.sisiTeks      = "#18181B";
-        w.sisiRedup     = "#63636B";
-        w.sisiAktif     = "#E2E2DF";
-        w.sisiAktifTeks = "#18181B";
-        w.sisiHover     = "rgba(0,0,0,0.04)";
-    }
-    return w;
+    // Urutan nilai sama dengan urutan anggota struct Warna di atas, baris demi baris.
+    if (gelap) return {
+        "#111113", "#18181B", "#202024", "#F4F4F5", "#A1A1AA", "#27272A",
+        "#E4E4E7", "#111113", "#27272A", "#34D399", "#111113", "#122921", "#FBBF24", "#2B2210", "#F87171", "#2C1616",
+        "#141417", "#F4F4F5", "#71717A", "#27272A", "#FFFFFF", "rgba(255,255,255,0.06)"};
+    return {
+        "#F7F7F5", "#FFFFFF", "#F2F2EF", "#18181B", "#63636B", "#E4E4E7",
+        "#0A58CA", "#FFFFFF", "#EFF4FF", "#15803D", "#FFFFFF", "#F0FDF4", "#B45309", "#FFFBEB", "#B91C1C", "#FEF2F2",
+        "#EFEFED", "#18181B", "#63636B", "#E2E2DF", "#18181B", "rgba(0,0,0,0.04)"};
 }
 
-inline const char* CSS_APP = R"(
+// Gaya (stylesheet) tiap komponen; keterangan ada pada tiap bagian di bawah.
+inline const char* CSS_APP =
+    // Semua halaman: latar, huruf, dan ukuran label.
+    R"(
     QMainWindow, QWidget#latarUtama {
         background: @latar;
         color: @teks;
@@ -75,7 +39,9 @@ inline const char* CSS_APP = R"(
     QLabel#tebal { font-weight: 500; }
     QLabel#angkaStatistik { font-size: 24px; font-weight: 600; }
 
-    QFrame#kartu, QFrame#kartuStat {
+)"
+    // Semua halaman: kartu, kartu statistik, dan baris data.
+    R"(    QFrame#kartu, QFrame#kartuStat {
         background: @kartu;
         border: 1px solid @garis;
         border-radius: 12px;
@@ -86,7 +52,9 @@ inline const char* CSS_APP = R"(
         border-radius: 8px;
     }
 
-    QFrame#sidebar { background: @sisi; border-right: 1px solid @garis; }
+)"
+    // Navigasi: sidebar, navigasi bawah (mobile), dan menu "Lainnya".
+    R"(    QFrame#sidebar { background: @sisi; border-right: 1px solid @garis; }
     QFrame#navigasiBawah { background: @sisi; border-top: 1px solid @garis; }
     QPushButton#tabBawah {
         background: transparent; color: @sisiRedup; padding: 10px 3px;
@@ -115,7 +83,9 @@ inline const char* CSS_APP = R"(
     QListWidget#menu::item:hover { background: @sisiHover; color: @sisiTeks; }
     QListWidget#menu::item:selected { background: @sisiAktif; color: @sisiAktifTeks; font-weight: 500; }
 
-    QLineEdit, QComboBox, QDateEdit, QTextEdit {
+)"
+    // Login, dialog, Absensi, Pesan, Profil: kolom isian.
+    R"(    QLineEdit, QComboBox, QDateEdit, QTextEdit {
         background: @kartu;
         color: @teks;
         border: 1px solid @garis;
@@ -128,7 +98,9 @@ inline const char* CSS_APP = R"(
         border: 1px solid @utama;
     }
 
-    QPushButton {
+)"
+    // Semua halaman: tombol utama, hijau, lembut, dan merah.
+    R"(    QPushButton {
         background: @utama;
         color: @teksBtn;
         border: 1px solid transparent;
@@ -142,7 +114,9 @@ inline const char* CSS_APP = R"(
     QPushButton#lembut { background: @lembut; color: @teks; border: 1px solid @garis; }
     QPushButton#merah { background: @merahBg; color: @merah; border: 1px solid transparent; }
 
-    QPushButton#seg, QPushButton#segHadir, QPushButton#segSakit, QPushButton#segIzin, QPushButton#segAlpa {
+)"
+    // Absensi: tombol status Hadir/Sakit/Izin/Alpa.
+    R"(    QPushButton#seg, QPushButton#segHadir, QPushButton#segSakit, QPushButton#segIzin, QPushButton#segAlpa {
         border-radius: 8px;
         padding: 4px 12px;
         font-weight: 500;
@@ -155,7 +129,9 @@ inline const char* CSS_APP = R"(
     QPushButton#segIzin { background: @kuningBg; color: @kuning; border: 1px solid @kuning; }
     QPushButton#segAlpa { background: @merahBg; color: @merah; border: 1px solid @merah; }
 
-    QPushButton#kontak, QPushButton#kontakAktif {
+)"
+    // Pesan: daftar kontak.
+    R"(    QPushButton#kontak, QPushButton#kontakAktif {
         text-align: left;
         padding: 8px 12px;
         border-radius: 8px;
@@ -165,21 +141,25 @@ inline const char* CSS_APP = R"(
     QPushButton#kontak:hover { background: @lembut; }
     QPushButton#kontakAktif { background: @lembut; color: @teks; border: 1px solid @garis; }
 
-    QLabel#avatarUtama { background: @lembut; color: @teks; font-weight: 500; border: 1px solid @garis; }
+)"
+    // Absensi, Pesan, Profil: avatar.
+    R"(    QLabel#avatarUtama { background: @lembut; color: @teks; font-weight: 500; border: 1px solid @garis; }
     QLabel#avatarHijau { background: @hijauBg; color: @hijau; font-weight: 500; border: 1px solid @garis; }
 
-    QFrame#areaObrolan { background: @lembut; border: 1px solid @garis; border-radius: 8px; }
+)"
+    // Pesan: area obrolan dan gelembung pesan.
+    R"(    QFrame#areaObrolan { background: @lembut; border: 1px solid @garis; border-radius: 8px; }
     QFrame#gelembungUtama { background: @utama; border: none; border-radius: 12px; border-bottom-right-radius: 4px; }
     QFrame#gelembungHijau { background: @hijau; border: none; border-radius: 12px; border-bottom-right-radius: 4px; }
     QFrame#gelembungLawan { background: @kartu; border: 1px solid @garis; border-radius: 12px; border-bottom-left-radius: 4px; }
-    QFrame#gelembungUtama QLabel#teksPutih { color: @teksBtn; }
-    QFrame#gelembungUtama QLabel#metaPutih { color: @teksBtn; font-size: 11px; }
-    QFrame#gelembungHijau QLabel#teksPutih { color: @teksHijauBtn; }
-    QFrame#gelembungHijau QLabel#metaPutih { color: @teksHijauBtn; font-size: 11px; }
-    QLabel#teksPutih { color: @teksBtn; }
-    QLabel#metaPutih { color: @teksBtn; font-size: 11px; }
+    QFrame#gelembungUtama QLabel { color: @teksBtn; }
+    QFrame#gelembungHijau QLabel { color: @teksHijauBtn; }
+    QFrame#gelembungLawan QLabel#metaPesan { color: @redup; }
+    QLabel#metaPesan { font-size: 11px; }
 
-    QLabel#lencanaBiru, QLabel#lencanaHijau, QLabel#lencanaKuning, QLabel#lencanaMerah {
+)"
+    // Semua halaman: lencana status.
+    R"(    QLabel#lencanaBiru, QLabel#lencanaHijau, QLabel#lencanaKuning, QLabel#lencanaMerah {
         border-radius: 6px;
         padding: 4px 8px;
         font-weight: 500;
@@ -190,7 +170,9 @@ inline const char* CSS_APP = R"(
     QLabel#lencanaKuning { background: @kuningBg; color: @kuning; }
     QLabel#lencanaMerah { background: @merahBg; color: @merah; }
 
-    QTableWidget {
+)"
+    // Data Siswa, Kehadiran, Ringkasan: tabel. Juga batang persentase dan area gulir.
+    R"(    QTableWidget {
         background: @kartu;
         border: 1px solid @garis;
         border-radius: 8px;
@@ -209,11 +191,14 @@ inline const char* CSS_APP = R"(
     QProgressBar::chunk { background: @hijau; border-radius: 4px; }
     QScrollArea { border: 0; background: transparent; }
 
-    QFrame#panelHero { background: #141417; }
+)"
+    // Login: panel sisi kiri.
+    R"(    QFrame#panelHero { background: #141417; }
     QLabel#heroJudul { font-size: 32px; font-weight: 600; color: #F4F4F5; }
     QLabel#heroIsi { font-size: 14px; color: #A1A1AA; }
 )";
 
+// Seluruh aplikasi: mengganti penanda warna pada gaya dengan warna tema terpilih.
 inline QString tema(const Warna& w) {
     QString aturan = CSS_APP;
     aturan.replace("@teksBtn", w.teksBtn).replace("@teksHijauBtn", w.teksHijauBtn);
