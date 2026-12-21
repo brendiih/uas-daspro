@@ -51,3 +51,9 @@ struct KonfirmasiBaca {     // konfirmasi.csv
     bool statusBaca;
     string waktuBaca;
 };
+
+struct Guru {               // guru.csv
+    string username;
+    string nama;
+    string kelas;
+};
